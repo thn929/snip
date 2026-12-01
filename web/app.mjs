@@ -1672,6 +1672,10 @@ async function exportImage(action) {
 }
 $("#save").onclick = () => exportImage("save");
 $("#share").onclick = () => exportImage("share");
+for (const id of ["save", "share", "replaceCancel", "closeExport", "settingsClose",
+  "releaseNotesClose", "aboutClose", "close", "closeInstall"]) {
+  $(`#${id}`).addEventListener("click", () => editHaptic("tick"));
+}
 let timer;
 function toast(text) {
   $("#toast").textContent = text;
@@ -1680,6 +1684,7 @@ function toast(text) {
   timer = setTimeout(() => ($("#toast").style.display = "none"), 3000);
 }
 const appMenu = $("#appMenu");
+$("#menuOpen").addEventListener("click", () => editHaptic("tick"));
 appMenu.classList.toggle("reduce-motion", !!platform.reduceMotion);
 function showProjectMenu(show) {
   $("#mainMenu").hidden = show;
@@ -1698,7 +1703,10 @@ appMenu.addEventListener("toggle", () => {
   $("#menuOpen").setAttribute("aria-expanded", String(appMenu.matches(":popover-open")));
 });
 appMenu.addEventListener("click", event => {
-  if (event.target.closest("button:not(:disabled):not(#projectsOpen):not(#projectsBack)")) appMenu.hidePopover();
+  const button = event.target.closest("button:not(:disabled)");
+  if (!button) return;
+  editHaptic("tick");
+  if (!button.matches("#projectsOpen, #projectsBack")) appMenu.hidePopover();
 }, { capture: true });
 for (const id of ["settingsPanel", "exportSheet"]) {
   $(`#${id}`).addEventListener("close", () => $("#menuOpen").focus());
@@ -1780,7 +1788,6 @@ for (const [id, theme] of Object.entries(palettes)) {
   $("#paletteOptions").append(button);
 }
 $("#settingsOpen").onclick = () => {
-  editHaptic("tick");
   showSheet($("#settingsPanel"));
 };
 $("#settingsClose").onclick = () => $("#settingsPanel").close();
@@ -2219,7 +2226,6 @@ labelButton(
   "Save or share a PNG copy of your edited image.",
 );
 $("#export").onclick = () => {
-  editHaptic("tick");
   $("#exportName").value = defaultExportName();
   $("#exportNameRow").hidden = platform.native || typeof window.showSaveFilePicker === "function";
   showSheet($("#exportSheet"));
