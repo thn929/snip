@@ -5,9 +5,7 @@
 # snip
 
 <p align="center">
-  <a href="docs/assets/snip-demo.mp4"><img src="docs/assets/snip-demo-poster.jpg" alt="Watch a video demonstration of snip" width="360"></a>
-  <br>
-  <a href="docs/assets/snip-demo.mp4">▶ Watch the demo</a>
+  <img src="docs/assets/snip-demo.webp" alt="Animated demonstration of cutting a strip out of a screenshot in snip" width="360">
 </p>
 
 A toy tool I made for myself. You’re welcome to use it too.
