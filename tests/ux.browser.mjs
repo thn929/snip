@@ -192,7 +192,7 @@ test('About shows personal copy and credits on phones', async t => {
   await page.locator('#aboutOpen').tap();
   await page.locator('#about[open]').waitFor();
   assert.match(await page.locator('#about').innerText(), /A toy tool I made for myself/);
-  assert.equal(await page.locator('#about .settings-signature a').count(), 2);
+  assert.equal(await page.locator('#about .settings-signature a').count(), 3);
   assert.equal(await page.locator('#settingsPanel a[href="https://tuan.fyi/"]').count(), 0);
   const bounds = await page.locator('#about').boundingBox();
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
