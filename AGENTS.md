@@ -1,3 +1,24 @@
+# Working in this repository
+
+Read [docs/development.md](docs/development.md) before changing code for the source
+map, environment setup, and testing instructions. Read its deployment section
+before updating the website or preparing an explicitly authorized Android release.
+
+- The editor source lives in `web/`; Android wraps the same editor. Gradle copies
+  it into generated assets. Edit source files, not generated assets.
+- `web/editor/` contains pixel operations, project history, resizing, and gestures.
+  `web/platform/` contains platform adapters. The Android shell and native file
+  handling live in `app/src/main/java/com/snip/`.
+- Android disables browser DOM storage. Persistent settings must use the platform
+  adapter and native preferences; the website uses browser storage.
+- Use Node.js 22+ and Python 3. Install dependencies with `npm ci`; standard web
+  checks are `npm test` and `npm run test:ux`.
+- Android changes also need the Android checks in the development guide. Run native
+  instrumentation only on a dedicated emulator because it replaces the test
+  session and writes to its gallery.
+- A Git push does not deploy the website. Website deployment includes the existing
+  signed APK and does not build a new Android release.
+
 # Mobile preview preference
 
 The user reviews work on mobile. Do not use inline `visualize` as a deliverable
