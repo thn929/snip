@@ -33,10 +33,6 @@ app offers it. Android 8+ and an up-to-date Android System WebView are required.
 For the website, use a full browser rather than Instagram’s or Facebook’s built-in
 browser.
 
-The menu has Settings, What’s new, and About. About appears on first opening,
-before the gesture hint. What’s new contains dates and bullets, with a dot for
-bundled updates you haven’t read yet.
-
 ## Your images stay local
 
 The website processes images on your device and saves the current session in
@@ -49,17 +45,6 @@ system file picker or share sheet.
 
 Exported PNGs contain the resulting pixels, including opaque redactions, without
 the editable source or undo history. Browser and Android sessions are separate.
-
-## Editable projects
-
-Open Image uses the browser’s image upload picker, or the native Android Photo
-Picker when available, and accepts images only. Projects contains Open, Save, Save As, and Close.
-Projects → Open accepts `.snip` project files. Save stores the original image and
-edit/undo history in one file; Save As chooses a new destination for future saves.
-Export produces a finished PNG. On Android and browsers with file access, repeated saves
-update the same project file, including after reopening it or restoring a session.
-Other browsers download a copy. Close clears the automatically restored session.
-Unsaved projects offer Save & close, Discard, or Cancel before closing or replacing them.
 
 ## Development
 
