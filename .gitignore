@@ -1,0 +1,29 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+.next/
+.venv/
+__pycache__/
+*.pyc
+.gradle/
+.wrangler/
+local.properties
+**/build/
+*.jks
+*.keystore
+
+output/
+
+# Private preview installer copies
+mockup/downloads/
+
+web/downloads/
+
+# Conversation attachments stay local to the original workspace
+.codex-attachments/
+
+# Machine-specific preview configuration and private notes
+.local/

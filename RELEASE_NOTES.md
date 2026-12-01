@@ -1,0 +1,14 @@
+# What’s new
+
+## November 30, 2026
+<!-- release-id: 2026-11-30-01 -->
+
+- Added crop presets and custom aspect ratios.
+- Added a magnifier for precise adjustments.
+- Added gentle haptic feedback to tools and editing controls on supported devices.
+- Added an About section with the story behind snip.
+
+## November 29, 2026
+
+- Added collapsible tool options to leave more room for your image.
+- Made zooming and moving around images feel more natural.

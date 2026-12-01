@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.snip'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.snip'
+        minSdk 26
+        targetSdk 35
+        versionCode 46
+        versionName '1.8.32'
+        testInstrumentationRunner 'com.snip.EndToEndTest'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets { main.assets.srcDirs += ['build/generated/editorAssets'] }
+    buildTypes { release { minifyEnabled false } }
+}
+
+dependencies { testImplementation 'junit:junit:4.13.2' }
+
+tasks.register('bundleSharedEditor', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'node', 'scripts/build-web.mjs'
+    inputs.files(rootProject.fileTree('web') { exclude 'downloads/**', 'brand/**' })
+    inputs.file(rootProject.file('scripts/build-web.mjs'))
+    inputs.file(rootProject.file('RELEASE_NOTES.md'))
+    inputs.file(rootProject.file('scripts/generate-release-notes.mjs'))
+    inputs.file(rootProject.file('scripts/release-history.mjs'))
+    inputs.file(rootProject.file('scripts/generate-theme-startup.mjs'))
+    outputs.dir(file('build/generated/editorAssets'))
+}
+tasks.named('preBuild').configure { dependsOn 'bundleSharedEditor' }
