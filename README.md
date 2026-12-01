@@ -8,11 +8,11 @@
   <img src="docs/assets/snip-demo.webp" alt="Animated demonstration of cutting a strip out of a screenshot in snip" width="360">
 </p>
 
-A toy tool I made for myself. You’re welcome to use it too.
+I kept running into the same thing when screenshotting social media: I wanted to cut a chunk out of the middle and keep the parts around it. I just wanted a quick way to do that. 
 
-I kept wanting to cut a chunk out of the middle of a social media screenshot and
-keep the parts around it. I wanted a quick way to do that, tried my hand at
-vibecoding, and got happily carried away tinkering.
+[I’m not alone in wanting this](https://www.reddit.com/r/iphone/comments/cpoy2s/is_there_an_app_to_crop_out_the_middle_of_a/), and [this app already does it](https://play.google.com/store/apps/details?id=com.hiroshistudio.sscut). But it was a good enough excuse to vibecode my own.
+
+I started by scratching an itch, then got happily carried away tinkering. Enjoy!
 
 [Open snip](https://snip.tuan.fyi) · [Download the Android APK](https://snip.tuan.fyi/downloads/snip-latest.apk)
 
