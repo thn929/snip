@@ -1891,7 +1891,7 @@ async function loadSample() {
     await documentOperations.run(async () => {
       const descriptor = platform.native
         ? await platform.sample()
-        : { url: new URL("./assets/sample-feed.png", import.meta.url).href, name: "Sample feed" };
+        : { url: new URL("./assets/sample-feed.25afb6cd3091.png", import.meta.url).href, name: "Sample feed" };
       await loadDescriptor(descriptor, descriptor.projectState);
       $("#notes").close();
     });

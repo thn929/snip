@@ -374,8 +374,8 @@ test('project saves reuse one writable file after edits, reload and reopening', 
   assert.equal(await page.evaluate(() => projectPickerCount), 0);
   assert.equal((await contents()).state.edits.length, 1);
   // Opening a different image must detach the previous project's destination.
-  await page.locator('#file').setInputFiles('web/assets/sample-feed.png');
-  await page.waitForFunction(() => Snip.state()?.name === 'sample-feed.png' && !document.querySelector('#open').disabled);
+  await page.locator('#file').setInputFiles('web/assets/sample-feed.25afb6cd3091.png');
+  await page.waitForFunction(() => Snip.state()?.name === 'sample-feed.25afb6cd3091.png' && !document.querySelector('#open').disabled);
   await save();
   assert.equal(await page.evaluate(() => projectPickerCount), 1);
 });
@@ -431,7 +431,7 @@ test('Projects submenu isolates file types and Save As switches the active desti
   await page.locator('#file').setInputFiles({name:'wrong.snip',mimeType:'application/x-snip',buffer:Buffer.from('{}')});
   await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Use Projects'));
   assert.deepEqual(await page.evaluate(() => Snip.state().edits), before);
-  await page.locator('#projectFile').setInputFiles('web/assets/sample-feed.png');
+  await page.locator('#projectFile').setInputFiles('web/assets/sample-feed.25afb6cd3091.png');
   await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Choose a .snip project file.');
   assert.deepEqual(await page.evaluate(() => Snip.state().edits), before);
 });
@@ -451,15 +451,15 @@ test('Open Image uses the image input even when project file access is available
   assert.equal(await page.evaluate(() => Snip.state()), null);
   const second = page.waitForEvent('filechooser');
   await page.locator('#empty').tap();
-  await (await second).setFiles('web/assets/sample-feed.png');
-  await page.waitForFunction(() => Snip.state()?.name === 'sample-feed.png' && !document.querySelector('#open').disabled);
+  await (await second).setFiles('web/assets/sample-feed.25afb6cd3091.png');
+  await page.waitForFunction(() => Snip.state()?.name === 'sample-feed.25afb6cd3091.png' && !document.querySelector('#open').disabled);
   assert.equal(await page.evaluate(() => projectOpens), 0);
   await page.locator('#menuOpen').tap();
   await page.locator('#projectsOpen').tap();
   await page.locator('#openProject').tap();
   await page.locator('#replaceContinue').tap();
   await page.waitForFunction(() => projectOpens === 1 && !document.querySelector('#open').disabled);
-  assert.equal(await page.evaluate(() => Snip.state().name), 'sample-feed.png');
+  assert.equal(await page.evaluate(() => Snip.state().name), 'sample-feed.25afb6cd3091.png');
 });
 
 test('redaction taps and touch jitter deselect without creating boxes; drags still draw', async t => {

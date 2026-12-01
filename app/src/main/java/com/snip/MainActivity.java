@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
             case "sample":work(id,()->{
                 String sourceId="source-"+UUID.randomUUID()+".png";
                 File target=new File(directory(),sourceId);
-                try(InputStream input=getAssets().open("editor/assets/sample-feed.png");FileOutputStream output=new FileOutputStream(target)){copy(input,output);}
+                try(InputStream input=getAssets().open("editor/assets/sample-feed.25afb6cd3091.png");FileOutputStream output=new FileOutputStream(target)){copy(input,output);}
                 catch(Exception error){target.delete();throw error;}
                 pendingSources.add(sourceId);return descriptor(sourceId,"Sample feed");
             });break;

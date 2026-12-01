@@ -3,6 +3,8 @@
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
+import re
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1] / 'web'
 class Handler(SimpleHTTPRequestHandler):
@@ -30,7 +32,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(403)
         return None
     def end_headers(self):
-        self.send_header('Cache-Control', 'no-store')
+        # Only fingerprinted, bundled samples can be reused between loads.
+        sample = re.fullmatch(r'/assets/sample-feed\.[0-9a-f]{12}\.png', urlsplit(self.path).path)
+        self.send_header('Cache-Control', 'private, max-age=31536000, immutable' if sample else 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('Content-Security-Policy', "frame-ancestors 'none'")
