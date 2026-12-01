@@ -110,7 +110,7 @@ export function textureMask(style, width, height, seed = 1, pad = 0, edgesOnly =
         const point = [cx + x*Math.cos(angle)-y*Math.sin(angle)+(rand()-.5)*5*unit, cy+x*Math.sin(angle)+y*Math.cos(angle)+(rand()-.5)*5*unit];
         if (style === 6) {
           // Let broad loops spill unevenly beyond the mask without flat clipping.
-          const spill = 6 + (i % 4) * 1.5;
+          const spill = 3 + (i % 4);
           const soften = (value, size) => value < 0 ? spill * Math.tanh(value / spill)
             : value > size ? size + spill * Math.tanh((value-size) / spill) : value;
           point[0] = soften(point[0], width);
@@ -118,19 +118,19 @@ export function textureMask(style, width, height, seed = 1, pad = 0, edgesOnly =
         }
         return point;
       });
-      curve(points, style === 6 ? markerRadius(width,height) : (2.2 + rand() * 1.5) * unit, 255);
+      curve(points, style === 6 ? markerRadius(width,height) * .65 : (2.2 + rand() * 1.5) * unit, 255);
     }
   }
   if (style === 6) {
     // Loose overlapping returns follow every edge, hiding the rectangular core.
-    const radius = markerRadius(width, height);
+    const radius = markerRadius(width, height) * .65;
     for (let edge = 0; edge < 4; edge++) {
       const horizontal = edge < 2, length = horizontal ? width : height;
       const count = Math.max(2, Math.ceil(length / (radius * 2.1)));
       for (let i = 0; i < count; i++) {
         const center = (i + .35 + rand() * .3) * length / count;
         const reach = radius * (1.25 + rand() * 1.2);
-        const depth = 4 + rand() * 7, inset = 4 + rand() * 5;
+        const depth = 3 + rand() * 4, inset = 3 + rand() * 3;
         const phase = rand() * Math.PI * 2, tilt = (rand() - .5) * .55;
         const points = Array.from({length: 23}, (_, j) => {
           const t = phase + j / 22 * Math.PI * 2.25;

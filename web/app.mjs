@@ -541,8 +541,8 @@ function update() {
     thumbnail.style.backgroundColor = texture ? "transparent" : redactColor;
     const strokes = texture === 5 ? 'M4 6H19M3 11H21M5 16H20'
       : texture === 4 ? 'M3 12L14 4M4 17L19 6M9 19L21 10'
-      : 'M4 15C1 4 20 3 19 9S5 18 5 10 22 8 20 16';
-    thumbnail.style.backgroundImage = !texture ? "none" : `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 22"><path d="${strokes}" fill="none" stroke="${redactColor}" stroke-width="${[4,5].includes(texture) ? 7 : 5}" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}")`;
+      : 'M4 9C7 6 16 4 19 5S9 10 5 12 10 12 18 9 21 9 12 15 6 17 10 17 19 14 20 15L16 18M7 11L17 8M7 13L18 10M8 15L18 12';
+    thumbnail.style.backgroundImage = !texture ? "none" : `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 22"><path d="${strokes}" fill="none" stroke="${redactColor}" stroke-width="${[4,5].includes(texture) ? 7 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}")`;
   });
   $("#cutColor").style.setProperty("--custom-color", cutColor);
   $("#customColor").style.setProperty("--custom-color", redactColor);
@@ -1275,6 +1275,10 @@ stage.onpointermove = (e) => {
     clampPan(true);
     view();
   } else if (g.kind === "redact") {
+    if (!g.drawStarted) {
+      if (Math.hypot(p.x - g.start.x, p.y - g.start.y) < 6) return;
+      g.drawStarted = true;
+    }
     const start = g.ip,
       box = $("#redaction");
     Object.assign(box.style, {

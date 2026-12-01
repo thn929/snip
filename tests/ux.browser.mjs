@@ -461,3 +461,31 @@ test('Open Image uses the image input even when project file access is available
   await page.waitForFunction(() => projectOpens === 1 && !document.querySelector('#open').disabled);
   assert.equal(await page.evaluate(() => Snip.state().name), 'sample-feed.png');
 });
+
+test('redaction taps and touch jitter deselect without creating boxes; drags still draw', async t => {
+  const page = await editor(t);
+  await sample(page);
+  await page.locator('[data-mode="redact"]').tap();
+  const rect = await page.locator('#canvas').boundingBox();
+  const x = rect.x + rect.width * .25, y = rect.y + rect.height * .2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 35, y + 30, { steps: 6 });
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => Snip.state().edits.length), 1);
+  assert.equal(await page.locator('#deleteBox').isEnabled(), true);
+  const outside = { x: rect.x + rect.width * .75, y: rect.y + rect.height * .7 };
+  await page.touchscreen.tap(outside.x, outside.y);
+  assert.equal(await page.locator('#deleteBox').isEnabled(), false);
+  assert.equal(await page.evaluate(() => Snip.state().edits.length), 1);
+  await page.mouse.move(outside.x, outside.y);
+  await page.mouse.down();
+  await page.mouse.move(outside.x + 2, outside.y + 2);
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => Snip.state().edits.length), 1);
+  await page.mouse.move(outside.x, outside.y);
+  await page.mouse.down();
+  await page.mouse.move(outside.x + 20, outside.y + 20, { steps: 5 });
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => Snip.state().edits.length), 2);
+});
