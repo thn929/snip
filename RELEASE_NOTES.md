@@ -1,5 +1,10 @@
 # What’s new
 
+## December 1, 2026
+<!-- release-id: 2026-12-01-01 -->
+
+- Save your work and pick up where you left off with Projects.
+
 ## November 30, 2026
 <!-- release-id: 2026-11-30-01 -->
 

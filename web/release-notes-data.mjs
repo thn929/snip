@@ -1,6 +1,13 @@
 // Generated from RELEASE_NOTES.md. Do not edit directly.
 export const releaseNotes = [
   {
+    "date": "December 1, 2026",
+    "id": "2026-12-01-01",
+    "changes": [
+      "Save your work and pick up where you left off with Projects."
+    ]
+  },
+  {
     "date": "November 30, 2026",
     "id": "2026-11-30-01",
     "changes": [

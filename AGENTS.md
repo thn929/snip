@@ -21,6 +21,34 @@ proceed without creating a release. Existing downloads may remain available.
 `RELEASE_NOTES.md` is the single source of truth. Generated JavaScript is build
 output; never maintain separate announcement wording there.
 
+## Release-note impact check
+
+Before committing, pushing, or releasing, assess the pending change or group of
+changes from the end user's perspective. Consider their combined impact, not
+just each individual edit.
+
+- Propose notes for new capabilities, meaningful workflow or menu changes,
+  noticeable behavior changes, or fixes that materially improve everyday use,
+  reliability, saving, or recovery. Ask whether users would benefit from knowing
+  what changed or how to use it.
+- Keep internal refactors, build/test changes, documentation, and minor polish
+  silent unless their combined effect is meaningful to users.
+- For changes that warrant notes, proactively present concise, user-facing
+  bullet drafts in chat before committing, pushing, or releasing. Describe the
+  resulting benefit or behavior, without implementation details or inferred
+  extras. Do not add drafts to `RELEASE_NOTES.md` yet.
+- Wait for the user to approve, tweak, or reject the notes entirely. If they
+  request tweaks, present revised wording and wait for approval. A general
+  request to commit, push, or release does not approve draft wording or skip
+  this review. An explicit instruction to skip notes, including “silent commit
+  and push,” counts as rejecting notes for that batch.
+- After approval, use only the approved wording and follow the release format
+  and checks below. After rejection, leave `RELEASE_NOTES.md` unchanged and
+  continue any already-authorized commit, push, or release silently. Approval
+  or rejection of notes alone does not authorize those actions or an APK release.
+
+## Wording and authorization
+
 - “Release note?” means draft one concise user-facing bullet in chat only.
 - Discuss and revise wording in chat. Approval of wording alone does not release anything.
 - “Ship with that” approves the latest draft and authorizes adding it, completing relevant checks, then committing and pushing. It does not authorize an Android release unless explicitly requested.
