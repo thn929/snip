@@ -1,4 +1,14 @@
+<p align="center">
+  <img src="web/assets/snip-icon-light.svg" alt="snip logo" width="96">
+</p>
+
 # snip
+
+<p align="center">
+  <a href="docs/assets/snip-demo.mp4"><img src="docs/assets/snip-demo-poster.jpg" alt="Watch a video demonstration of snip" width="360"></a>
+  <br>
+  <a href="docs/assets/snip-demo.mp4">▶ Watch the demo</a>
+</p>
 
 A toy tool I made for myself. You’re welcome to use it too.
 
