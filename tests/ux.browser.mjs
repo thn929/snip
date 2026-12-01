@@ -611,3 +611,31 @@ for (const mimeType of ['image/jpeg', 'image/png']) test(`web JPEG bytes (${mime
   assert.equal(await page.evaluate(() => window.importEncodes), 0);
   assert.equal(await page.evaluate(() => Snip.state().name), name);
 });
+
+test('slow encoding shows persistent feedback and clears on success and failure', async t => {
+  const page = await editor(t);
+  assert.equal(await page.locator('#processingStatus').isVisible(), false);
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width = 16; canvas.height = 12;
+    const data = canvas.toDataURL('image/jpeg').split(',')[1];
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function(callback, ...args) {
+      window.finishEncoding = (fail = false) => fail ? callback(null) : encode.call(this, callback, ...args);
+    };
+    return data;
+  });
+  for (const fail of [false, true]) {
+    await page.locator('#file').setInputFiles({ name: 'slow.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg, 'base64') });
+    await page.waitForFunction(() => typeof window.finishEncoding === 'function');
+    await page.waitForFunction(() => !document.querySelector('#processingStatus').hidden);
+    assert.equal(await page.locator('#open').isDisabled(), true);
+    const bounds = await page.locator('#processingStatus').boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+    await page.waitForTimeout(900);
+    assert.equal(await page.locator('#processingStatus').isVisible(), true);
+    await page.evaluate(fail => { window.finishEncoding(fail); delete window.finishEncoding; }, fail);
+    await page.waitForFunction(() => !document.querySelector('#open').disabled);
+    assert.equal(await page.locator('#processingStatus').isVisible(), false);
+    if (fail) assert.match(await page.locator('#toast').textContent(), /could not be stored/);
+  }
+});

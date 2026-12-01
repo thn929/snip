@@ -1846,6 +1846,8 @@ async function loadDescriptor(descriptor, state = null) {
         reject(new Error("Could not open this image. Try a PNG or JPEG."));
       image.src = url;
     });
+    // Let pending progress feedback paint before pixel readback and encoding.
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
     const input = document.createElement("canvas");
     input.width = image.naturalWidth;
     input.height = image.naturalHeight;
@@ -2334,7 +2336,14 @@ function animateOperation(before, region) {
   });
 }
 
+let processingTimer;
 const documentOperations = createDocumentOperations((value) => {
+  clearTimeout(processingTimer);
+  if (value) {
+    processingTimer = setTimeout(() => { $("#processingStatus").hidden = false; }, 700);
+  } else {
+    $("#processingStatus").hidden = true;
+  }
   busy = value;
   if (value) {
     cancelEdgeSnap();

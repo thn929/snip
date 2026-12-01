@@ -1689,3 +1689,23 @@ html[data-reduced-motion="true"] .gesture-hint { transition: none; }
 
 #appMenu .menu-chevron { margin-left: auto; font-size: 22px; }
 #appMenu #projectsBack { font-weight: 600; }
+
+/* Persistent feedback for slow document operations; no flash on quick opens. */
+#processingStatus {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 76px);
+  transform: translateX(-50%);
+  width: min(320px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 6px 24px #0002;
+  z-index: 20;
+  pointer-events: none;
+}
+#processingStatus strong, #processingStatus span { display: block; }
+#processingStatus span { margin-top: 6px; font-size: 14px; line-height: 1.45; color: var(--muted); }
