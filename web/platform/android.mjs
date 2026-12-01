@@ -86,6 +86,22 @@ export function androidPlatform() {
       return call("open", { kind });
     },
     async sample() { return call("sample"); },
+    async sourceBlob(descriptor) {
+      // Read native PNG bytes through the local message port, without network access.
+      const parts = [];
+      let offset = 0, total;
+      do {
+        const chunk = await call("readSourceChunk", { sourceId: descriptor.sourceId, offset });
+        if (!Number.isSafeInteger(chunk.size) || chunk.size <= 0 || (total !== undefined && chunk.size !== total))
+          throw new Error("App image storage returned an invalid PNG size.");
+        total = chunk.size;
+        const bytes = Uint8Array.from(atob(chunk.data), char => char.charCodeAt(0));
+        if (bytes.length !== Math.min(65536, total - offset))
+          throw new Error("App image storage returned an incomplete PNG.");
+        parts.push(bytes); offset += bytes.length;
+      } while (offset < total);
+      return new Blob(parts, { type: "image/png" });
+    },
     async adopt(descriptor) {
       await call("adoptSource", { sourceId: descriptor.sourceId, projectUri: descriptor.projectUri || "" });
       sourceId = descriptor.sourceId;

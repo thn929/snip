@@ -172,6 +172,15 @@ public class MainActivity extends Activity {
                 try{openPicker(payload.optString("kind").equals("project"));}
                 catch(Exception error){pickerId=-1;throw error;}
                 break;
+            case "readSourceChunk":work(id,()->{
+                try(RandomAccessFile input=new RandomAccessFile(sourceFile(payload.getString("sourceId")),"r")){
+                    long size=input.length(),offset=payload.getLong("offset");
+                    if(size<=0||offset<0||offset>=size)throw new IOException("Invalid source chunk");
+                    byte[] bytes=new byte[(int)Math.min(65536,size-offset)];
+                    input.seek(offset);input.readFully(bytes);
+                    return new JSONObject().put("size",size).put("data",Base64.encodeToString(bytes,Base64.NO_WRAP));
+                }
+            });break;
             case "adoptSource":work(id,()->{
                 String sourceId=payload.getString("sourceId");sourceFile(sourceId);
                 activeSource=sourceId;projectUri=payload.optString("projectUri").isEmpty()?null:Uri.parse(payload.getString("projectUri"));pendingSources.remove(sourceId);return new JSONObject();

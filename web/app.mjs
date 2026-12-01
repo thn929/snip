@@ -1,3 +1,4 @@
+import { reusablePng } from "./editor/png-source.mjs";
 import { setupReleaseNotes } from "./release-notes.mjs";
 import { createDocumentOperations } from "./editor/document-operations.mjs";
 import { elasticScale, fitSpringProgress } from "./editor/elastic-zoom.mjs";
@@ -1831,9 +1832,13 @@ async function loadDescriptor(descriptor, state = null) {
   // The caller owns the document operation. Finish any old visual transition
   // before replacing the canvas and gesture state it refers to.
   await operationAnimation;
-  let url;
+  let url, ownsUrl = false;
   try {
-    url = descriptor.url || URL.createObjectURL(descriptor.blob);
+    const originalPng = platform.native
+      ? await platform.sourceBlob(descriptor)
+      : await reusablePng(descriptor.blob);
+    ownsUrl = Boolean(originalPng || !descriptor.url);
+    url = ownsUrl ? URL.createObjectURL(originalPng || descriptor.blob) : descriptor.url;
     const image = new Image();
     await new Promise((resolve, reject) => {
       image.onload = resolve;
@@ -1848,9 +1853,10 @@ async function loadDescriptor(descriptor, state = null) {
     inputContext.drawImage(image, 0, 0);
     const pixels = inputContext.getImageData(0, 0, input.width, input.height);
     const next = new Project(pixels, state?.edits || [], state?.redo || [], { sourceOwnership: "transfer" });
-    // Browser sessions already contain the normalized PNG saved on import.
-    const pngBlob = state && descriptor.blob?.type === "image/png"
-        ? descriptor.blob
+    // Reuse static PNGs from native storage, uploads, samples and saved projects.
+    // Other formats and animated PNG snapshots still need normalization.
+    const pngBlob = originalPng
+        ? originalPng
       : await new Promise((resolve, reject) =>
           input.toBlob(
             (blob) =>
@@ -1878,7 +1884,7 @@ async function loadDescriptor(descriptor, state = null) {
     persist();
     showGestureHint();
   } finally {
-    if (url && !descriptor.url) URL.revokeObjectURL(url);
+    if (url && ownsUrl) URL.revokeObjectURL(url);
     // End the pending-import lease on success or failure. The native adapter
     // separately protects the active document and last committed session.
     try { await platform.release?.(descriptor); } catch { /* Retry on native maintenance/restart. */ }
@@ -1889,9 +1895,7 @@ async function loadSample() {
   if (dirty && !confirm("Replace the current image with the sample?")) return;
   try {
     await documentOperations.run(async () => {
-      const descriptor = platform.native
-        ? await platform.sample()
-        : { url: new URL("./assets/sample-feed.25afb6cd3091.png", import.meta.url).href, name: "Sample feed" };
+      const descriptor = await platform.sample();
       await loadDescriptor(descriptor, descriptor.projectState);
       $("#notes").close();
     });

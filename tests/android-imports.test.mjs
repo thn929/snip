@@ -90,3 +90,35 @@ test('read update ID survives Android adapter restart without browser storage', 
     else globalThis.window = previous;
   }
 });
+
+test('Android source blobs reuse native PNG chunks without network access or encoding', async () => {
+  const previous = globalThis.window;
+  globalThis.window = new EventTarget();
+  try {
+    const platform = androidPlatform(), requests = [];
+    const source = Uint8Array.from({ length: 65536 + 23 }, (_, index) => index % 251);
+    let mode = 'valid';
+    const port = { start() {}, postMessage(text) {
+      const request = JSON.parse(text); requests.push(request);
+      const { offset } = request.payload;
+      let payload = { size: source.length, data: Buffer.from(source.slice(offset, offset + 65536)).toString('base64') };
+      if (mode === 'empty') payload = { size: 0, data: '' };
+      if (mode === 'short') payload.data = '';
+      if (mode === 'changed' && offset) payload.size++;
+      queueMicrotask(() => port.onmessage({ data: JSON.stringify({ id: request.id, ...(mode === 'error' ? { error: 'Image unavailable' } : { payload }) }) }));
+    } };
+    const handshake = new Event('message'); Object.assign(handshake, { data: 'snip-native-v1', ports: [port] }); window.dispatchEvent(handshake);
+    const blob = await platform.sourceBlob({ sourceId: 'test-source' });
+    assert.equal(blob.type, 'image/png');
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), source);
+    assert.deepEqual(requests.map(r => [r.op, r.payload.sourceId, r.payload.offset]), [
+      ['readSourceChunk', 'test-source', 0], ['readSourceChunk', 'test-source', 65536],
+    ]);
+    for (const value of ['empty', 'short', 'changed', 'error']) {
+      mode = value;
+      await assert.rejects(platform.sourceBlob({ sourceId: 'test-source' }), /invalid PNG size|incomplete PNG|Image unavailable/);
+    }
+  } finally {
+    if (previous === undefined) delete globalThis.window; else globalThis.window = previous;
+  }
+});

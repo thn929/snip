@@ -136,3 +136,10 @@ Export produces a finished PNG. On Android and browsers with file access, repeat
 update the same project file, including after reopening it or restoring a session.
 Other browsers download a copy. Close clears the automatically restored session.
 Unsaved projects offer Save & close, Discard, or Cancel before closing or replacing them.
+
+Image loading reuses existing static PNG bytes on the web and the PNGs already
+prepared by Android. Other formats and animated PNGs are normalized to a still
+PNG. Editable projects retain the source image; Resize and Export still encode
+when preparing output. Native PNG bytes use bounded chunks over the existing
+local message port. The browser reads the bundled sample once from the same
+origin for both decoding and storage. Images are never uploaded.

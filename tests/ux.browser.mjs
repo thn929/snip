@@ -489,3 +489,125 @@ test('redaction taps and touch jitter deselect without creating boxes; drags sti
   await page.mouse.up();
   assert.equal(await page.evaluate(() => Snip.state().edits.length), 2);
 });
+
+test('Android loads and restores original PNG without encoding; project saving and PNG export still work', async t => {
+  const page = await editor(t, 390);
+  const png = (await readFile('web/assets/sample-feed.25afb6cd3091.png')).toString('base64');
+  await page.route('**/platform/index.mjs', route => route.fulfill({ contentType: 'text/javascript', body: `
+    import { browserPlatform } from './browser.mjs';
+    const storage = browserPlatform();
+    export const platform = { ...storage, native: true,
+      sample: async () => ({url: new URL('../assets/sample-feed.25afb6cd3091.png', import.meta.url).href, name: 'Sample feed'}),
+      sourceBlob: async descriptor => {
+        window.nativeSourceReads++;
+        if (descriptor.blob) return descriptor.blob;
+        return new Blob([Uint8Array.from(atob("${png}"), char => char.charCodeAt(0))], {type: "image/png"});
+      },
+      prepareProjectSave: () => ({}),
+      saveProject: async blob => { window.savedNativeProject = JSON.parse(await blob.text()); return {saved: true}; },
+      exportPng: async blob => {
+        const image = await createImageBitmap(blob);
+        window.exportedNativePng = {width: image.width, height: image.height, type: blob.type}; image.close();
+        return {saved: true};
+      },
+    };
+  ` }));
+  await page.addInitScript(() => {
+    window.nativeSourceReads = 0; window.canvasEncodingAttempts = 0;
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    window.allowExportEncoding = () => { HTMLCanvasElement.prototype.toBlob = encode; };
+    HTMLCanvasElement.prototype.toBlob = () => { window.canvasEncodingAttempts++; throw new Error('Import must not encode a native PNG'); };
+  });
+  await page.reload(); await page.waitForFunction(() => window.Snip); await page.evaluate(() => Snip.ready);
+  await sample(page); await page.evaluate(() => Snip.flush());
+  assert.equal(await page.evaluate(() => window.canvasEncodingAttempts), 0);
+  assert.equal(await page.evaluate(() => window.nativeSourceReads), 1);
+  await page.locator('#apply').tap();
+  await page.waitForFunction(() => Snip.state().edits.length === 1 && !document.querySelector('#open').disabled);
+  await page.locator('#menuOpen').tap(); await page.locator('#projectsOpen').tap(); await page.locator('#saveProject').tap();
+  await page.waitForFunction(() => window.savedNativeProject && !document.querySelector('#open').disabled);
+  const saved = await page.evaluate(() => window.savedNativeProject);
+  assert.deepEqual(Buffer.from(saved.image.slice(22), 'base64'), await readFile('web/assets/sample-feed.25afb6cd3091.png'));
+  assert.equal(saved.state.edits.length, 1);
+  await page.evaluate(() => Snip.flush());
+  await page.reload(); await page.waitForFunction(() => window.Snip); await page.evaluate(() => Snip.ready);
+  assert.equal(await page.evaluate(() => Snip.state().edits.length), 1);
+  assert.equal(await page.evaluate(() => window.canvasEncodingAttempts), 0);
+  assert.equal(await page.evaluate(() => window.nativeSourceReads), 1);
+  await page.evaluate(() => window.allowExportEncoding());
+  await page.locator('#menuOpen').tap(); await page.locator('#export').tap(); await page.locator('#save').tap();
+  await page.waitForFunction(() => window.exportedNativePng);
+  const exported = await page.evaluate(() => window.exportedNativePng);
+  assert.equal(exported.type, 'image/png'); assert.equal(exported.width, 724); assert.ok(exported.height < 2172);
+});
+
+test('web sample and fresh transparent PNG skip encoding and preserve projects, pixels and exports', async t => {
+  const page = await editor(t, 360);
+  const fixture = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 24;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'rgba(10,80,150,0.4)'; ctx.fillRect(0, 0, 32, 24);
+    ctx.fillStyle = '#b03355'; ctx.fillRect(12, 6, 16, 12);
+    return { base64: canvas.toDataURL('image/png').split(',')[1], pixel: [...ctx.getImageData(0, 0, 1, 1).data] };
+  });
+  const block = () => {
+    window.importEncodes = 0;
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    window.allowExportEncoding = () => { HTMLCanvasElement.prototype.toBlob = encode; };
+    HTMLCanvasElement.prototype.toBlob = () => { window.importEncodes++; throw new Error('Static PNG load must not encode'); };
+  };
+  await page.addInitScript(block); await page.evaluate(block);
+  await sample(page); await page.evaluate(() => Snip.flush());
+  assert.equal(await page.evaluate(() => window.importEncodes), 0);
+  const png = Buffer.from(fixture.base64, 'base64');
+  await page.locator('#file').setInputFiles({ name: 'transparent.png', mimeType: 'image/png', buffer: png });
+  await page.waitForFunction(() => Snip.state()?.name === 'transparent.png' && !document.querySelector('#open').disabled);
+  assert.equal(await page.evaluate(() => window.importEncodes), 0);
+  assert.deepEqual(await page.locator('#canvas').evaluate(el => [...el.getContext('2d').getImageData(0, 0, 1, 1).data]), fixture.pixel);
+  await page.locator('#apply').tap();
+  await page.waitForFunction(() => Snip.state().edits.length === 1 && !document.querySelector('#open').disabled);
+  const downloading = page.waitForEvent('download');
+  await page.locator('#menuOpen').tap(); await page.locator('#projectsOpen').tap(); await page.locator('#saveProject').tap();
+  const project = JSON.parse(await readFile(await (await downloading).path(), 'utf8'));
+  assert.deepEqual(Buffer.from(project.image.slice(22), 'base64'), png);
+  assert.equal(project.state.edits.length, 1);
+  await page.evaluate(() => Snip.flush());
+  await page.reload(); await page.waitForFunction(() => window.Snip); await page.evaluate(() => Snip.ready);
+  assert.equal(await page.evaluate(() => window.importEncodes), 0);
+  assert.equal(await page.evaluate(() => Snip.state().edits.length), 1);
+  assert.deepEqual(await page.locator('#canvas').evaluate(el => [...el.getContext('2d').getImageData(0, 0, 1, 1).data]), fixture.pixel);
+  await page.evaluate(() => window.allowExportEncoding());
+  const exporting = page.waitForEvent('download');
+  await page.locator('#menuOpen').tap(); await page.locator('#export').tap(); await page.locator('#save').tap();
+  const exported = await readFile(await (await exporting).path());
+  assert.equal(exported.readUInt32BE(16), 32); assert.ok(exported.readUInt32BE(20) < 24);
+});
+
+for (const mimeType of ['image/jpeg', 'image/png']) test(`web JPEG bytes (${mimeType} label) convert once, then restore without encoding`, async t => {
+  const page = await editor(t);
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width = 16; canvas.height = 12;
+    canvas.getContext('2d').fillRect(0, 0, 16, 12);
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  });
+  const track = () => {
+    window.importEncodes = 0;
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function(...args) { window.importEncodes++; return encode.apply(this, args); };
+  };
+  await page.addInitScript(track); await page.evaluate(track);
+  const name = mimeType === 'image/jpeg' ? 'photo.jpg' : 'mislabeled.png';
+  await page.locator('#file').setInputFiles({ name, mimeType, buffer: Buffer.from(jpeg, 'base64') });
+  await page.waitForFunction(name => Snip.state()?.name === name && !document.querySelector('#open').disabled, name);
+  await page.evaluate(() => Snip.flush());
+  assert.equal(await page.evaluate(() => window.importEncodes), 1);
+  const stored = await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => { const request = indexedDB.open('snip-editor', 1); request.onsuccess = () => resolve(request.result); request.onerror = reject; });
+    const record = await new Promise((resolve, reject) => { const request = db.transaction('sessions').objectStore('sessions').get('current'); request.onsuccess = () => resolve(request.result); request.onerror = reject; });
+    db.close(); return { type: record.blob.type, signature: [...new Uint8Array(await record.blob.slice(0, 8).arrayBuffer())] };
+  });
+  assert.equal(stored.type, 'image/png'); assert.deepEqual(stored.signature, [137,80,78,71,13,10,26,10]);
+  await page.reload(); await page.waitForFunction(() => window.Snip); await page.evaluate(() => Snip.ready);
+  assert.equal(await page.evaluate(() => window.importEncodes), 0);
+  assert.equal(await page.evaluate(() => Snip.state().name), name);
+});

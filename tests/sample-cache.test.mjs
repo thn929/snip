@@ -11,7 +11,7 @@ test('sample URL matches its content fingerprint and all packaged references', a
   assert.ok(asset);
   const hash = createHash('sha256').update(await readFile(`web/assets/${asset}`)).digest('hex').slice(0, 12);
   assert.equal(asset, `sample-feed.${hash}.png`);
-  for (const path of ['web/app.mjs', 'app/src/main/java/com/snip/MainActivity.java'])
+  for (const path of ['web/platform/browser.mjs', 'app/src/main/java/com/snip/MainActivity.java'])
     assert.ok((await readFile(path, 'utf8')).includes(`assets/${asset}`), path);
   const headers = await readFile('deploy/_headers', 'utf8');
   // Cloudflare joins overlapping header rules; avoid conflicting max-age values.

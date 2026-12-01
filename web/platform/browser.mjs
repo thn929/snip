@@ -23,6 +23,12 @@ export function browserPlatform() {
   }
   return {
     native: false,
+    async sample() {
+      // Read the cacheable bundled PNG once and use it for both decoding and saving.
+      const response = await fetch(new URL("../assets/sample-feed.25afb6cd3091.png", import.meta.url));
+      if (!response.ok) throw new Error("Could not load the sample image. Please try again.");
+      return { blob: await response.blob(), name: "Sample feed" };
+    },
     haptic(kind = "confirm") { navigator.vibrate?.(kind === "tick" ? 5 : kind === "delete" ? 12 : 8); },
     async getNotesSeen() { try { return localStorage.getItem("snip.releaseNotes.seen") || ""; } catch { return ""; } },
     async setNotesSeen(id) { localStorage.setItem("snip.releaseNotes.seen", id); },
