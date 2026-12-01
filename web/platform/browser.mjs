@@ -12,6 +12,7 @@ const openStore = () =>
       );
   });
 export function browserPlatform() {
+  let projectHandle = null;
   let source = null,
     db = null;
   async function store() {
@@ -51,32 +52,71 @@ export function browserPlatform() {
       if (!record) return null;
       source = record.blob;
       return {
-        descriptor: { blob: source, name: record.name },
+        descriptor: { blob: source, name: record.name, projectHandle: record.projectHandle },
         session: record.state,
       };
     },
     async adopt(descriptor, pngBlob) {
       source = pngBlob;
+      projectHandle = descriptor.projectHandle || null;
       this.name = descriptor.name || "Screenshot";
     },
     async saveSession(state) {
       if (!source) return;
       const image = source,
-        name = this.name || "Screenshot";
+        name = this.name || "Screenshot",
+        handle = projectHandle;
       const database = await store();
       await new Promise((resolve, reject) => {
         const tx = database.transaction("sessions", "readwrite");
-        tx.objectStore("sessions").put({ blob: image, name, state }, "current");
+        tx.objectStore("sessions").put({ blob: image, name, state, projectHandle: handle }, "current");
         tx.oncomplete = resolve;
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error);
       });
     },
+    async clearSession() {
+      const database = await store();
+      await new Promise((resolve, reject) => {
+        const tx = database.transaction("sessions", "readwrite");
+        tx.objectStore("sessions").delete("current");
+        tx.oncomplete = resolve;
+        tx.onabort = tx.onerror = () => reject(tx.error);
+      });
+      source = null; projectHandle = null;
+    },
+    async openFile(kind = "image") {
+      const [handle] = await window.showOpenFilePicker({
+        types: kind === "project"
+          ? [{ description: "snip project", accept: { "application/x-snip": [".snip"] } }]
+          : [{ description: "Image", accept: { "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif", ".heic"] } }],
+        excludeAcceptAllOption: true,
+        multiple: false,
+      });
+      return { file: await handle.getFile(), handle };
+    },
+    async prepareProjectSave(filename, saveAs = false) {
+      if (projectHandle && !saveAs) {
+        // Request permission from the Save tap, including after session restore.
+        if (await projectHandle.requestPermission({ mode: "readwrite" }) !== "granted")
+          throw new DOMException("Permission to update this project was denied.", "NotAllowedError");
+        return projectHandle;
+      }
+      return this.prepareSave(projectHandle?.name || filename);
+    },
+    async saveProject(blob, filename, destination) {
+      const result = await this.exportPng(blob, "save", filename, destination);
+      // Remember only after writing succeeds. PNG exports never replace this handle.
+      if (result.saved && destination) projectHandle = destination;
+      return result;
+    },
     prepareSave(filename) {
       if (typeof window.showSaveFilePicker !== "function") return null;
       return window.showSaveFilePicker({
         suggestedName: filename,
-        types: [{ description: "PNG image", accept: { "image/png": [".png"] } }],
+        types: filename.endsWith(".snip")
+          ? [{ description: "snip project", accept: { "application/x-snip": [".snip"] } }]
+          : [{ description: "PNG image", accept: { "image/png": [".png"] } }],
         excludeAcceptAllOption: true,
       });
     },

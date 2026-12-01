@@ -14,10 +14,10 @@ import java.io.*;
 
 /** Exercises the actual bundled web editor through Android's offline WebView. */
 public class EndToEndTest extends Instrumentation {
-    int checks; MainActivity activity; boolean restoreOnly,linksOnly,layoutOnly,controlsOnly,importsOnly,retentionOnly;
+    int checks; MainActivity activity; boolean projectsOnly,restoreOnly,linksOnly,layoutOnly,controlsOnly,importsOnly,retentionOnly;
     void check(boolean value,String message){checks++;if(!value)throw new AssertionError(message);}
-    @Override public void onCreate(Bundle args){super.onCreate(args);retentionOnly=args!=null&&"true".equals(args.getString("retention"));importsOnly=args!=null&&"true".equals(args.getString("imports"));controlsOnly=args!=null&&"true".equals(args.getString("controls"));layoutOnly=args!=null&&"true".equals(args.getString("layout"));restoreOnly=args!=null&&"true".equals(args.getString("restore"));linksOnly=args!=null&&"true".equals(args.getString("links"));start();}
-    @Override public void onStart(){Bundle result=new Bundle();try{if(retentionOnly){retention();}else if(importsOnly){imports();}else if(controlsOnly){launch(main());controls();}else if(layoutOnly){launch(main());layout();}else if(linksOnly){launch(main());click("#settingsOpen");settingsLinks();check(activity.localResource(Uri.parse("https://example.com/a")).getStatusCode()==403,"External network remains blocked");check(getTargetContext().checkSelfPermission("android.permission.INTERNET")==android.content.pm.PackageManager.PERMISSION_DENIED,"No Internet permission added");}else if(restoreOnly)coldRestore();else runTests();result.putString("stream",retentionOnly?"PASS: "+checks+" assertions: source retention, failed commit safety, corrupt-session recovery, save cleanup and shared export grace.\n":importsOnly?"PASS: "+checks+" assertions: ordered native imports, export isolation, persisted source pairing and import failure recovery.\n":controlsOnly?"PASS: "+checks+" assertions: drawer toggles, native tab dragging, animated Fit, elastic zoom, handle clearance.\n":layoutOnly?"PASS: "+checks+" assertions: native editor fills WebView without duplicate bottom spacing.\n":linksOnly?"PASS: "+checks+" assertions: both settings links launch external browser, editor preserved, offline restrictions retained.\n":"PASS: "+checks+" assertions: bundled shared editor, legacy migration, Android share import, cut/crop, editable opaque redactions, undo/redo, private persistence, PNG export and blocked network.\n");finish(Activity.RESULT_OK,result);}catch(Throwable t){result.putString("stream","FAIL: "+android.util.Log.getStackTraceString(t));finish(Activity.RESULT_CANCELED,result);}}
+    @Override public void onCreate(Bundle args){super.onCreate(args);projectsOnly=args!=null&&"true".equals(args.getString("projects"));retentionOnly=args!=null&&"true".equals(args.getString("retention"));importsOnly=args!=null&&"true".equals(args.getString("imports"));controlsOnly=args!=null&&"true".equals(args.getString("controls"));layoutOnly=args!=null&&"true".equals(args.getString("layout"));restoreOnly=args!=null&&"true".equals(args.getString("restore"));linksOnly=args!=null&&"true".equals(args.getString("links"));start();}
+    @Override public void onStart(){Bundle result=new Bundle();try{if(projectsOnly){projects();}else if(retentionOnly){retention();}else if(importsOnly){imports();}else if(controlsOnly){launch(main());controls();}else if(layoutOnly){launch(main());layout();}else if(linksOnly){launch(main());click("#settingsOpen");settingsLinks();check(activity.localResource(Uri.parse("https://example.com/a")).getStatusCode()==403,"External network remains blocked");check(getTargetContext().checkSelfPermission("android.permission.INTERNET")==android.content.pm.PackageManager.PERMISSION_DENIED,"No Internet permission added");}else if(restoreOnly)coldRestore();else runTests();result.putString("stream",projectsOnly?"PASS: "+checks+" assertions: project save, overwrite, Save As, reopen, restore and close.\n":retentionOnly?"PASS: "+checks+" assertions: source retention, failed commit safety, corrupt-session recovery, save cleanup and shared export grace.\n":importsOnly?"PASS: "+checks+" assertions: ordered native imports, export isolation, persisted source pairing and import failure recovery.\n":controlsOnly?"PASS: "+checks+" assertions: drawer toggles, native tab dragging, animated Fit, elastic zoom, handle clearance.\n":layoutOnly?"PASS: "+checks+" assertions: native editor fills WebView without duplicate bottom spacing.\n":linksOnly?"PASS: "+checks+" assertions: both settings links launch external browser, editor preserved, offline restrictions retained.\n":"PASS: "+checks+" assertions: bundled shared editor, legacy migration, Android share import, cut/crop, editable opaque redactions, undo/redo, private persistence, PNG export and blocked network.\n");finish(Activity.RESULT_OK,result);}catch(Throwable t){result.putString("stream","FAIL: "+android.util.Log.getStackTraceString(t));finish(Activity.RESULT_CANCELED,result);}}
     Intent imageIntent(String name,int width,int height,int color)throws Exception{
         File file=new File(getTargetContext().getCacheDir(),"snip-"+name+".png");
         Bitmap image=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);image.eraseColor(color);
@@ -46,6 +46,7 @@ public class EndToEndTest extends Instrumentation {
         check(BitmapFactory.decodeFile(activity.sourceFile(record.getString("sourceId")).getPath()).getWidth()==120,"Persisted source matches final imported document");
         check(record.getJSONObject("state").getString("name").contains("import-second"),"Persisted name matches final source");
 
+        js("window.testConfirms=0");
         click("#apply");await("!document.querySelector('.operation-overlay')");
         int exportHeight=Integer.parseInt(js("document.querySelector('#canvas').height"));
         check(state().getBoolean("dirty"),"Fixture has unsaved edits before export");
@@ -64,7 +65,7 @@ public class EndToEndTest extends Instrumentation {
             Bitmap exported;try(InputStream input=context.getContentResolver().openInputStream(saved)){exported=BitmapFactory.decodeStream(input);}
             check(exported!=null&&exported.getWidth()==120&&exported.getHeight()==exportHeight,"Export contains the document that initiated it");
             check(exported.getPixel(0,0)==0xff778899,"Export retains original document pixels");
-            check("0".equals(js("window.testConfirms")),"Successful save removes stale replacement warning");
+            check("1".equals(js("window.testConfirms")),"PNG export still warns before discarding the editable project");
         }finally{removeMonitor(monitor);}
         js("window.dispatchEvent(new CustomEvent('snap-import',{detail:{url:'https://appassets.androidplatform.net/data/missing.png',name:'broken'}}))");
         await("!document.querySelector('#open').disabled && document.querySelector('#toast').textContent.includes('Could not open')");
@@ -184,6 +185,48 @@ public class EndToEndTest extends Instrumentation {
         check(!sharedFile.exists(),"Handed-off PNG is pruned after grace expires");
         check(storage(()->activity.sourceFile(activity.committedSource()).isFile()),"Maintenance preserves final restorable source");
     }
+    Uri projectDestination(String name){
+        ContentValues values=new ContentValues();values.put(MediaStore.MediaColumns.DISPLAY_NAME,name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE,"application/x-snip");
+        return getTargetContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+    }
+    JSONObject projectContents(Uri uri)throws Exception{
+        try(InputStream in=getTargetContext().getContentResolver().openInputStream(uri)){return new JSONObject(MainActivity.readText(in));}
+    }
+    void saveProject(String selector)throws Exception{
+        click(selector);await("!document.querySelector('#open').disabled");flush();
+    }
+    void projects()throws Exception{
+        launch(imageIntent("project-fixture",64,80,0xff445566));
+        Uri first=projectDestination("snip-project-first.snip"),second=projectDestination("snip-project-second.snip");
+        check(first!=null&&second!=null,"Project destinations created");
+        IntentFilter create=new IntentFilter(Intent.ACTION_CREATE_DOCUMENT);create.addCategory(Intent.CATEGORY_OPENABLE);create.addDataType("application/x-snip");
+        ActivityMonitor picker=addMonitor(create,new ActivityResult(Activity.RESULT_OK,new Intent().setData(first)),true);
+        saveProject("#saveProject");check(picker.getHits()==1,"First Save chooses a project file");
+        check(projectContents(first).getJSONObject("state").getJSONArray("edits").length()==0,"Project contains original history");
+        click("#apply");await("Snip.state().edits.length===1 && !document.querySelector('#open').disabled");
+        saveProject("#saveProject");check(picker.getHits()==1,"Save overwrites without another picker");
+        check(projectContents(first).getJSONObject("state").getJSONArray("edits").length()==1,"Same file contains updated history");removeMonitor(picker);
+        ActivityMonitor canceled=addMonitor(create,new ActivityResult(Activity.RESULT_CANCELED,null),true);
+        saveProject("#saveProjectAs");check(canceled.getHits()==1,"Save As requests a destination");
+        saveProject("#saveProject");check(canceled.getHits()==1,"Canceled Save As retains original destination");removeMonitor(canceled);
+        ActivityMonitor copy=addMonitor(create,new ActivityResult(Activity.RESULT_OK,new Intent().setData(second)),true);
+        saveProject("#saveProjectAs");check(copy.getHits()==1,"Save As creates a second file");
+        click("#undo");saveProject("#saveProject");check(copy.getHits()==1,"Later Save uses new destination");
+        check(projectContents(first).getJSONObject("state").getJSONArray("edits").length()==1,"Save As preserves first file");
+        check(projectContents(second).getJSONObject("state").getJSONArray("edits").length()==0,"Second file receives later edits");removeMonitor(copy);
+        runOnMainSync(()->activity.finish());waitForIdleSync();launch(main());
+        check(storage(()->second.equals(activity.projectUri)),"Session restore remembers project destination");
+        click("#redo");saveProject("#saveProject");check(projectContents(second).getJSONObject("state").getJSONArray("edits").length()==1,"Restored Save updates same file");
+        click("#closeProject");await("Snip.state()===null && !document.querySelector('#open').disabled");
+        IntentFilter open=new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);open.addCategory(Intent.CATEGORY_OPENABLE);open.addDataType("*/*");
+        ActivityMonitor reopen=addMonitor(open,new ActivityResult(Activity.RESULT_OK,new Intent().setData(second)),true);
+        click("#openProject");await("Snip.state() && !document.querySelector('#open').disabled");
+        check(reopen.getHits()==1,"Projects Open uses document picker");check(edits().length()==1,"Reopened project restores history");removeMonitor(reopen);
+        click("#undo");saveProject("#saveProject");check(projectContents(second).getJSONObject("state").getJSONArray("edits").length()==0,"Reopened Save updates original project");
+        click("#closeProject");await("Snip.state()===null && !document.querySelector('#open').disabled");
+        check(storage(()->!new File(activity.directory(),"session.json").exists()),"Close clears persistent session");
+    }
     void layout()throws Exception{
         for(String mode:new String[]{"cut","crop","redact","resize"}){
             click("[data-mode='"+mode+"']");
@@ -290,6 +333,7 @@ public class EndToEndTest extends Instrumentation {
         check(activity.incomingUri(new Intent(Intent.ACTION_EDIT))==null,"Edit intent without an image is ignored");
         File editFile=new File(context.getCacheDir(),"snip-edit-fixture.png");Bitmap editImage=Bitmap.createBitmap(180,240,Bitmap.Config.ARGB_8888);editImage.eraseColor(0xff748770);try(OutputStream out=new FileOutputStream(editFile)){MainActivity.png(editImage,out);}
         Intent warmEdit=new Intent(Intent.ACTION_EDIT).setClass(context,MainActivity.class).setDataAndType(Uri.parse("content://com.snip.files/"+editFile.getName()),"image/png").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        js("window.confirm=()=>true");
         runOnMainSync(()->activity.onNewIntent(warmEdit));
         await("document.querySelector('#canvas').width===180 && document.querySelector('#canvas').height===240");
         check(edits().length()==0,"Warm Edit with opens the new image without stale edits");
@@ -357,9 +401,9 @@ public class EndToEndTest extends Instrumentation {
         try(InputStream in=context.getContentResolver().openInputStream(uri)){check(in.read()==137,"Native share provider supplies PNG");}
         ActivityMonitor shareMonitor=addMonitor(new IntentFilter(Intent.ACTION_CHOOSER),new ActivityResult(Activity.RESULT_CANCELED,null),true);
         click("#export");click("#share");for(int i=0;i<100&&shareMonitor.getHits()==0;i++)Thread.sleep(50);check(shareMonitor.getHits()==1,"Native Android share chooser launched");removeMonitor(shareMonitor);await("document.querySelector('#open').disabled===false");
-        IntentFilter pickerFilter=new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);pickerFilter.addCategory(Intent.CATEGORY_OPENABLE);pickerFilter.addDataType("image/*");
+        IntentFilter pickerFilter=new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);pickerFilter.addAction(MediaStore.ACTION_PICK_IMAGES);pickerFilter.addCategory(Intent.CATEGORY_OPENABLE);pickerFilter.addDataType("image/*");
         ActivityMonitor pickerMonitor=addMonitor(pickerFilter,new ActivityResult(Activity.RESULT_CANCELED,null),true);
-        click("#open");for(int i=0;i<100&&pickerMonitor.getHits()==0;i++)Thread.sleep(50);check(pickerMonitor.getHits()==1,"Open launches native document picker");removeMonitor(pickerMonitor);await("document.querySelector('#open').disabled===false");check(edits().length()==n,"Canceling picker preserves current editing history");
+        click("#open");if("true".equals(js("document.querySelector('#replaceImage').open")))click("#replaceContinue");for(int i=0;i<100&&pickerMonitor.getHits()==0;i++)Thread.sleep(50);check(pickerMonitor.getHits()==1,"Open Image launches the native photo picker or image-only fallback");removeMonitor(pickerMonitor);await("document.querySelector('#open').disabled===false");check(edits().length()==n,"Canceling picker preserves current editing history");
         Bitmap icon=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888);runOnMainSync(()->{android.graphics.drawable.Drawable drawable=activity.getDrawable(com.snip.R.drawable.ic_launcher);drawable.setBounds(0,0,256,256);drawable.draw(new Canvas(icon));});
         int yellow=0,ink=0;
         for(int iy=0;iy<256;iy++)for(int ix=0;ix<256;ix++){if(icon.getPixel(ix,iy)==0xffe9f056)yellow++;if(icon.getPixel(ix,iy)==0xff303222)ink++;}
@@ -397,12 +441,15 @@ public class EndToEndTest extends Instrumentation {
             ActivityMonitor browserMonitor=addMonitor(browserFilter,new ActivityResult(Activity.RESULT_CANCELED,null),true);
             try{
                 String selector="a[href='"+url+"']";
-                js("document.querySelector("+JSONObject.quote(selector)+").scrollIntoView({block:'center'})");
+                boolean about=url.equals("https://tuan.fyi/");
+                if(about){click("#settingsClose");click("#aboutOpen");}
+                js("document.querySelector("+JSONObject.quote(selector)+").scrollIntoView({block:'center',behavior:'instant'})");
                 JSONObject link=object("(()=>{const r=document.querySelector("+JSONObject.quote(selector)+").getBoundingClientRect();return {x:(r.left+r.width/2)*devicePixelRatio,y:(r.top+r.height/2)*devicePixelRatio}})()");
                 float[] point={(float)link.getDouble("x"),(float)link.getDouble("y")};drag(point,point,false);
                 for(int i=0;i<100&&browserMonitor.getHits()==0;i++)Thread.sleep(50);
                 check(browserMonitor.getHits()==1,"Settings link launches external browser: "+url);
                 check(MainActivity.HOME.equals(new JSONTokener(js("location.href")).nextValue()),"Settings link preserves editor page");
+                if(about){click("#aboutClose");click("#settingsOpen");}
             }finally{removeMonitor(browserMonitor);}
         }
     }

@@ -48,15 +48,28 @@
         <div class="header-actions">
           <button id="menuOpen" type="button" aria-label="Menu" aria-expanded="false" aria-controls="appMenu" popovertarget="appMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
           <nav id="appMenu" popover aria-label="App navigation">
-            <button id="open" type="button">Open</button>
-            <button id="export" type="button" aria-haspopup="dialog">Export</button>
-            <button id="settingsOpen" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.6 2.3-2 .9-2.1-.7-2 3.5 1.6 1.7v2.6L2.3 15l2 3.5 2.1-.7 2 .9L9 21h4l.6-2.3 2-.9 2.1.7 2-3.5-1.6-1.7v-2.6L19.7 9l-2-3.5-2.1.7-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/></svg><span>Settings</span></button>
-            <button id="releaseNotesOpen" type="button" aria-haspopup="dialog" aria-controls="releaseNotes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 9 15-5v16L4 15Z M4 9H2v6h2m3 1 1 5h4l-2-4M22 9v6"/></svg><span>What’s new</span><i id="releaseNotesDot" class="release-dot" aria-hidden="true" hidden></i></button>
-            <button id="aboutOpen" type="button" aria-haspopup="dialog" aria-controls="about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg><span>About</span></button>
+            <div id="mainMenu">
+              <button id="open" type="button">Open Image</button>
+              <button id="projectsOpen" type="button" aria-expanded="false" aria-controls="projectMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3Z"/></svg><span>Projects</span><span class="menu-chevron" aria-hidden="true">›</span></button>
+              <button id="export" type="button" aria-haspopup="dialog">Export…</button>
+              <hr class="menu-divider" />
+              <button id="settingsOpen" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.6 2.3-2 .9-2.1-.7-2 3.5 1.6 1.7v2.6L2.3 15l2 3.5 2.1-.7 2 .9L9 21h4l.6-2.3 2-.9 2.1.7 2-3.5-1.6-1.7v-2.6L19.7 9l-2-3.5-2.1.7-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/></svg><span>Settings</span></button>
+              <button id="releaseNotesOpen" type="button" aria-haspopup="dialog" aria-controls="releaseNotes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 9 15-5v16L4 15Z M4 9H2v6h2m3 1 1 5h4l-2-4M22 9v6"/></svg><span>What’s new</span><i id="releaseNotesDot" class="release-dot" aria-hidden="true" hidden></i></button>
+              <button id="aboutOpen" type="button" aria-haspopup="dialog" aria-controls="about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg><span>About</span></button>
+            </div>
+            <div id="projectMenu" hidden>
+              <button id="projectsBack" type="button" aria-label="Back to main menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg><span>Projects</span></button>
+              <hr class="menu-divider" />
+              <button id="openProject" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3Zm9 5v6m-3-3h6"/></svg><span>Open</span></button>
+              <button id="saveProject" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Zm2 0v6h10V3M7 21v-8h10v8"/></svg><span>Save</span></button>
+              <button id="saveProjectAs" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Zm2 0v6h10V3M7 21v-8h10v8"/></svg><span>Save As</span></button>
+              <button id="closeProject" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span>Close</span></button>
+            </div>
           </nav>
           <button id="toggleTheme" hidden type="button" aria-label="Switch to dark mode"></button>
         </div>
         <input type="file" id="file" accept="image/*" hidden />
+        <input type="file" id="projectFile" accept=".snip,application/x-snip" hidden />
       </header>
       <div class="selectors">
         <div class="segments" id="modes" aria-label="Action">
@@ -350,11 +363,11 @@
       <p class="install-note">TODO: put this on the Play Store like a normal app.</p>
     </dialog>
     <dialog id="replaceImage" aria-labelledby="replaceTitle" aria-describedby="replaceDescription">
-      <h2 id="replaceTitle">Open another image?</h2>
+      <h2 id="replaceTitle">Unsaved project</h2>
       <p id="replaceDescription">This replaces your current image and edit history.</p>
       <div class="export-choices">
-        <button id="replaceExport">Export first</button>
-        <button id="replaceContinue">Open another image</button>
+        <button id="replaceExport">Save & close</button>
+        <button id="replaceContinue">Discard</button>
         <button id="replaceCancel" autofocus>Cancel</button>
       </div>
     </dialog>

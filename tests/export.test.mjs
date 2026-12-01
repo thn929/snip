@@ -24,3 +24,27 @@ test('Save As passes name and PNG type; writes and closes the chosen destination
     assert.equal(platform.prepareSave('test.png'),null);
   } finally { delete globalThis.window; }
 });
+
+test('project destination survives PNG export; denied permission never creates a numbered copy', async () => {
+  let pickers = 0, writes = 0, allowed = true;
+  const handle = {
+    requestPermission: async () => allowed ? 'granted' : 'denied',
+    createWritable: async () => ({ write: async () => writes++, close: async () => {} }),
+  };
+  globalThis.window = { showSaveFilePicker: async () => { pickers++; return handle; } };
+  try {
+    const platform = browserPlatform(), blob = new Blob(['project']);
+    const first = await platform.prepareProjectSave('project.snip');
+    await platform.saveProject(blob, 'project.snip', first);
+    await platform.exportPng(new Blob(['png']), 'save', 'image.png', { createWritable: handle.createWritable });
+    assert.equal(await platform.prepareProjectSave('project.snip'), handle);
+    assert.equal(pickers, 1);
+    allowed = false;
+    await assert.rejects(platform.prepareProjectSave('project.snip'), { name: 'NotAllowedError' });
+    assert.equal(pickers, 1);
+    assert.equal(writes, 2);
+    await platform.adopt({ name: 'new.png' }, blob);
+    await platform.prepareProjectSave('new.snip');
+    assert.equal(pickers, 2);
+  } finally { delete globalThis.window; }
+});

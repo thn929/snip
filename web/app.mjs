@@ -487,8 +487,9 @@ function update() {
   $("#imageWrap").hidden = !project;
   $("#emptyState").hidden = !!project;
   $("#export").disabled = !project || busy;
+  $("#saveProjectAs").disabled = $("#saveProject").disabled = $("#closeProject").disabled = !project || busy;
   $("#apply").disabled = !project || busy;
-  $("#open").disabled = busy;
+  $("#open").disabled = $("#openProject").disabled = busy;
   $("#empty").disabled = busy;
   $("#emptySample").disabled = busy;
   $("#reset").disabled = busy;
@@ -1519,61 +1520,125 @@ function showSheet(panel) {
   }
 }
 
-let exportBeforeOpen = false;
-function showReplaceImage(saved = false) {
-  $("#replaceDescription").textContent = saved
-    ? "Choose another image when you’re ready. Your current session stays until a new image is opened."
-    : "This replaces your current image and edit history.";
-  $("#replaceExport").hidden = saved;
+let pendingProjectAction = null;
+let savedProjectHistory = null;
+let projectSource = null;
+function projectHistory() { return JSON.stringify(project.serialize()); }
+function hasUnsavedProject() { return project && projectHistory() !== savedProjectHistory; }
+function showReplaceImage() {
+  $("#replaceDescription").textContent = "Save an editable project before closing?";
   showSheet($("#replaceImage"));
 }
-$("#replaceCancel").onclick = () => $("#replaceImage").close();
-$("#replaceContinue").onclick = () => { $("#replaceImage").close(); chooseImage(); };
-$("#replaceExport").onclick = () => {
+$("#replaceCancel").onclick = () => { pendingProjectAction = null; $("#replaceImage").close(); };
+$("#replaceContinue").onclick = async () => {
   $("#replaceImage").close();
-  $("#export").click();
-  exportBeforeOpen = true;
+  const action = pendingProjectAction; pendingProjectAction = null;
+  await action?.();
 };
-$("#replaceImage").onclick = event => {
-  if (event.target === $("#replaceImage")) $("#replaceImage").close();
+$("#replaceExport").onclick = async () => {
+  if (await saveProject()) {
+    $("#replaceImage").close();
+    const action = pendingProjectAction; pendingProjectAction = null;
+    await action?.();
+  }
 };
-async function openImage() {
+function requestProjectAction(action) {
   if (busy) return;
-  editHaptic("tick");
-  if (dirty) { showReplaceImage(); return; }
-  return chooseImage();
+  if (hasUnsavedProject()) { pendingProjectAction = action; showReplaceImage(); }
+  else return action();
 }
-async function chooseImage() {
+async function openImage() {
+  return requestProjectAction(chooseImage);
+}
+async function closeProject() {
+  try {
+    await documentOperations.run(async () => {
+      await lastSave;
+      await platform.clearSession();
+      project = null; projectSource = null; boxes = []; selectedBox = null; dirty = false;
+      savedProjectHistory = null;
+      $("#fit").hidden = true;
+      update();
+    });
+  } catch (error) { toast(error.message); }
+}
+async function saveProject(saveAs = false) {
+  if (!project || busy) return false;
+  try {
+    // Open the picker directly from the user's tap.
+    const filename = sourceName.replace(/\.[^.]+$/, "") + ".snip";
+    let saved = false;
+    await documentOperations.run(async () => {
+      const destination = await (platform.prepareProjectSave?.(filename, saveAs) ?? platform.prepareSave?.(filename));
+      const source = projectSource;
+      const image = await new Promise((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error); reader.readAsDataURL(source);
+      });
+      const state = sessionState();
+      const blob = new Blob([JSON.stringify({ format: "snip", version: 1, image, state })], { type: "application/x-snip" });
+      const result = platform.saveProject
+        ? await platform.saveProject(blob, filename, destination)
+        : await platform.exportPng(blob, "save", filename, destination);
+      if (result.saved) { savedProjectHistory = projectHistory(); persist(); saved = true; toast("Project saved"); }
+    });
+    return saved;
+  } catch (error) { if (error.name !== "AbortError") toast(error.message); return false; }
+}
+$("#saveProject").onclick = () => saveProject();
+$("#saveProjectAs").onclick = () => saveProject(true);
+$("#openProject").onclick = () => requestProjectAction(() => chooseImage("project"));
+$("#closeProject").onclick = () => requestProjectAction(closeProject);
+async function chooseImage(kind = "image") {
   if (busy) return;
   if (platform.native) {
     try {
       await documentOperations.run(async () => {
-        const descriptor = await platform.open();
-        if (descriptor && !descriptor.canceled) await loadDescriptor(descriptor);
+        const descriptor = await platform.open(kind);
+        if (descriptor && !descriptor.canceled) {
+          if ((kind === "project") !== !!descriptor.projectState) {
+            await platform.release?.(descriptor);
+            throw new Error(kind === "project" ? "Choose a .snip project file." : "Choose an image. Use Projects → Open for a snip project.");
+          }
+          await loadDescriptor(descriptor, descriptor.projectState);
+        }
       });
     } catch (error) {
       toast(error.message);
     }
-  } else $("#file").click();
+  } else if (kind === "project" && typeof window.showOpenFilePicker === "function") {
+    try {
+      await documentOperations.run(async () => {
+        const { file, handle } = await platform.openFile(kind);
+        await openBrowserFile(file, handle, kind);
+      });
+    } catch (error) { if (error.name !== "AbortError") toast(error.message); }
+  } else $(kind === "project" ? "#projectFile" : "#file").click();
 }
 $("#open").onclick = openImage;
 $("#empty").onclick = openImage;
-$("#file").onchange = async () => {
-  const file = $("#file").files[0];
-  if (file)
-    try {
-      await documentOperations.run(() => loadDescriptor({ blob: file, name: file.name }));
-    } catch (error) {
-      toast(error.message);
-    } finally {
-      $("#file").value = "";
-    }
-};
+async function openBrowserFile(file, handle = null, kind = "image") {
+  const isProject = /\.snip$/i.test(file.name) || file.type === "application/x-snip";
+  if (kind === "image" && (isProject || !file.type.startsWith("image/"))) throw new Error("Choose an image. Use Projects → Open for a snip project.");
+  if (kind === "project" && !isProject) throw new Error("Choose a .snip project file.");
+  if (kind === "project") {
+    const saved = JSON.parse(await file.text());
+    if (saved.format !== "snip" || saved.version !== 1 || !saved.image?.startsWith("data:image/png;base64,")) throw new Error("Invalid snip project");
+    await loadDescriptor({ blob: new Blob([Uint8Array.from(atob(saved.image.slice(22)), char => char.charCodeAt(0))], { type: "image/png" }), name: saved.state.name, projectHandle: handle }, saved.state);
+    savedProjectHistory = projectHistory(); persist();
+  } else await loadDescriptor({ blob: file, name: file.name });
+}
+for (const [id, kind] of [["file", "image"], ["projectFile", "project"]]) {
+  $(`#${id}`).onchange = async () => {
+    const file = $(`#${id}`).files[0];
+    if (file) try {
+      await documentOperations.run(() => openBrowserFile(file, null, kind));
+    } catch (error) { toast(error.message); }
+    finally { $(`#${id}`).value = ""; }
+  };
+}
 async function exportImage(action) {
   if (!project || busy) return;
-  const continueOpening = exportBeforeOpen && action === "save";
-  exportBeforeOpen = false;
-  let savedForOpen = false;
   $("#exportSheet").close();
   try {
     await documentOperations.run(async () => {
@@ -1590,13 +1655,11 @@ async function exportImage(action) {
       if (!blob.size) throw new DOMException("Could not create PNG.", "EncodingError");
       const result = await platform.exportPng(blob, action, filename, destination);
       if (result?.saved) {
-        savedForOpen = continueOpening;
         dirty = false;
         persist();
         toast(platform.native || destination ? "PNG saved." : "PNG download started.");
       }
     });
-    if (savedForOpen) showReplaceImage(true);
   } catch (error) {
     if (error.name !== "AbortError")
       toast(error.message || "Could not export this image.");
@@ -1613,11 +1676,24 @@ function toast(text) {
 }
 const appMenu = $("#appMenu");
 appMenu.classList.toggle("reduce-motion", !!platform.reduceMotion);
+function showProjectMenu(show) {
+  $("#mainMenu").hidden = show;
+  $("#projectMenu").hidden = !show;
+  $("#projectsOpen").setAttribute("aria-expanded", String(show));
+}
+$("#projectsOpen").onclick = () => { showProjectMenu(true); $("#projectsBack").focus(); };
+$("#projectsBack").onclick = () => { showProjectMenu(false); $("#projectsOpen").focus(); };
+appMenu.addEventListener("keydown", event => {
+  if (!$("#projectMenu").hidden && (event.key === "ArrowLeft" || event.key === "Escape")) {
+    event.preventDefault(); showProjectMenu(false); $("#projectsOpen").focus();
+  }
+});
 appMenu.addEventListener("toggle", () => {
+  if (!appMenu.matches(":popover-open")) showProjectMenu(false);
   $("#menuOpen").setAttribute("aria-expanded", String(appMenu.matches(":popover-open")));
 });
 appMenu.addEventListener("click", event => {
-  if (event.target.closest("button:not(:disabled)")) appMenu.hidePopover();
+  if (event.target.closest("button:not(:disabled):not(#projectsOpen):not(#projectsBack)")) appMenu.hidePopover();
 }, { capture: true });
 for (const id of ["settingsPanel", "exportSheet"]) {
   $(`#${id}`).addEventListener("close", () => $("#menuOpen").focus());
@@ -1730,6 +1806,7 @@ function sessionState() {
     redactColor,
     redactTexture,
     dirty,
+    savedProjectHistory,
     name: sourceName,
   };
 }
@@ -1768,9 +1845,7 @@ async function loadDescriptor(descriptor, state = null) {
     const pixels = inputContext.getImageData(0, 0, input.width, input.height);
     const next = new Project(pixels, state?.edits || [], state?.redo || [], { sourceOwnership: "transfer" });
     // Browser sessions already contain the normalized PNG saved on import.
-    const pngBlob = platform.native
-      ? null
-      : state && descriptor.blob?.type === "image/png"
+    const pngBlob = state && descriptor.blob?.type === "image/png"
         ? descriptor.blob
       : await new Promise((resolve, reject) =>
           input.toBlob(
@@ -1783,6 +1858,8 @@ async function loadDescriptor(descriptor, state = null) {
         );
     await platform.adopt(descriptor, pngBlob);
     project = next;
+    projectSource = pngBlob;
+    savedProjectHistory = descriptor.projectState ? projectHistory() : state?.savedProjectHistory ?? null;
     sourceName = descriptor.name || state?.name || "Screenshot";
     mode = state?.mode || "cut";
     direction = state?.direction || "horizontal";
@@ -1811,7 +1888,7 @@ async function loadSample() {
       const descriptor = platform.native
         ? await platform.sample()
         : { url: new URL("./assets/sample-feed.png", import.meta.url).href, name: "Sample feed" };
-      await loadDescriptor(descriptor);
+      await loadDescriptor(descriptor, descriptor.projectState);
       $("#notes").close();
     });
   } catch (error) {
@@ -1835,11 +1912,11 @@ window.addEventListener("snap-import", async (event) => {
   try {
     await documentOperations.run(async () => {
       // Confirm when this import owns the document, after prior saves/imports.
-      if (dirty && !confirm("Open this image? This replaces the current editing session.")) {
+      if (hasUnsavedProject() && !confirm("Open this image? Unsaved project changes will be discarded.")) {
         try { await platform.release?.(event.detail); } catch { /* Nonessential cleanup. */ }
         return;
       }
-      await loadDescriptor(event.detail);
+      await loadDescriptor(event.detail, event.detail.projectState);
     });
   } catch (error) {
     toast(error.message);
@@ -1869,7 +1946,7 @@ installDialog.onclick = (event) => {
 
 
 [
-  ["open", "open", "Open", "Open a screenshot from your device."],
+  ["open", "open", "Open Image", "Open a screenshot from your device."],
   ["undo", "undo", "Undo", "Undo the last edit."],
   ["redo", "redo", "Redo", "Restore the last undone edit."],
   [
@@ -2132,7 +2209,6 @@ labelButton(
   "Save or share a PNG copy of your edited image.",
 );
 $("#export").onclick = () => {
-  exportBeforeOpen = false;
   editHaptic("tick");
   $("#exportName").value = defaultExportName();
   $("#exportNameRow").hidden = platform.native || typeof window.showSaveFilePicker === "function";
@@ -2281,7 +2357,7 @@ const startup = documentOperations.run(async () => {
     }
     const restored = await platform.restore();
     if (restored?.descriptor)
-      await loadDescriptor(restored.descriptor, restored.session);
+      await loadDescriptor(restored.descriptor, restored.descriptor.projectState || restored.session);
   } catch (error) {
     toast(error.message);
   }

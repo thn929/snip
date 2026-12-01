@@ -125,3 +125,14 @@ Google Play publishing is separate.
 `RELEASE_NOTES.md` supplies What’s new. Add only approved wording, using the dated
 sections and IDs described in [AGENTS.md](AGENTS.md), then run `npm run update-notes`.
 Routine changes can stay silent; preserve existing history and unread updates.
+
+## Editable projects
+
+Open Image uses the browser’s image upload picker, or the native Android Photo
+Picker when available, and accepts images only. Projects contains Open, Save, Save As, and Close.
+Projects → Open accepts `.snip` project files. Save stores the original image and
+edit/undo history in one file; Save As chooses a new destination for future saves.
+Export produces a finished PNG. On Android and browsers with file access, repeated saves
+update the same project file, including after reopening it or restoring a session.
+Other browsers download a copy. Close clears the automatically restored session.
+Unsaved projects offer Save & close, Discard, or Cancel before closing or replacing them.

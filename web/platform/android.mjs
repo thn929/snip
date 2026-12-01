@@ -82,21 +82,26 @@ export function androidPlatform() {
       );
       return result;
     },
-    async open() {
-      return call("open");
+    async open(kind = "image") {
+      return call("open", { kind });
     },
     async sample() { return call("sample"); },
     async adopt(descriptor) {
-      await call("adoptSource", { sourceId: descriptor.sourceId });
+      await call("adoptSource", { sourceId: descriptor.sourceId, projectUri: descriptor.projectUri || "" });
       sourceId = descriptor.sourceId;
     },
     async release(descriptor) {
       if (descriptor.sourceId) await call("releaseSource", { sourceId: descriptor.sourceId });
     },
+    async clearSession() { await call("clearSession"); sourceId = null; },
     async saveSession(state) {
       if (sourceId) await call("saveSession", { sourceId, state });
     },
-    async exportPng(blob, action, filename) {
+    prepareProjectSave(filename, saveAs = false) { return { saveAs }; },
+    async saveProject(blob, filename, destination) {
+      return this.exportPng(blob, "save", filename, destination?.saveAs);
+    },
+    async exportPng(blob, action, filename, saveAs = false) {
       const { exportId } = await call("beginExport", { size: blob.size });
       try {
         for (let offset = 0; offset < blob.size; offset += 65536) {
@@ -107,7 +112,7 @@ export function androidPlatform() {
           for (const byte of bytes) binary += String.fromCharCode(byte);
           await call("exportChunk", { exportId, data: btoa(binary) });
         }
-        return await call("finishExport", { exportId, action, filename });
+        return await call("finishExport", { exportId, action, filename, project: filename.endsWith(".snip"), saveAs });
       } catch (error) {
         call("cancelExport", { exportId }).catch(() => {});
         throw error;

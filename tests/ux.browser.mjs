@@ -29,7 +29,7 @@ async function editor(t, width = 390, notes, firstVisit = false) {
   const page = await context.newPage(), errors = [];
   // Exercise the download path used on mobile; desktop Chrome's native Save As
   // picker requires manual interaction and doesn't emit a download event.
-  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; window.showOpenFilePicker = undefined; });
   page.on('pageerror', e => errors.push(e.message));
   t.after(() => assert.deepEqual(errors, []));
   await page.goto(origin);
@@ -204,7 +204,7 @@ test('hamburger menu exposes sibling actions and closes for settings', async t =
   const page = await editor(t);
   assert.equal(await page.locator('#open').isVisible(), false);
   await page.locator('#menuOpen').tap();
-  assert.equal(await page.locator('#appMenu > button').count(), 5);
+  assert.equal(await page.locator('#mainMenu > button').count(), 6);
   assert.equal(await page.locator('#export').isDisabled(), true);
   assert.equal(await page.locator('#aboutOpen svg').count(), 1);
   await page.locator('#settingsOpen').tap();
@@ -273,4 +273,191 @@ test('crop preset cycling and orientation swaps do not compound shrinkage', asyn
   }
   await page.locator('[data-crop-ratio="free"]').tap();
   assert.deepEqual(await bounds(), initial);
+});
+
+test('editable projects save, close, reopen with history and cancel safely on mobile', async t => {
+  const page = await editor(t);
+  await sample(page);
+  await page.locator('#apply').tap();
+  await page.waitForFunction(() => Snip.state()?.edits.length === 1 && !document.querySelector('#open').disabled);
+  const original = await page.evaluate(() => Snip.state());
+  await page.locator('#menuOpen').tap();
+  await page.locator('#projectsOpen').tap();
+  await page.locator('#closeProject').tap();
+  await page.locator('#replaceImage[open]').waitFor();
+  await page.locator('#replaceCancel').tap();
+  assert.ok(await page.evaluate(() => Snip.state()));
+  await page.locator('#menuOpen').tap();
+  await page.locator('#projectsOpen').tap();
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#saveProject').tap();
+  const download = await downloadPromise;
+  assert.match(download.suggestedFilename(), /\.snip$/);
+  const path = await download.path();
+  await page.waitForFunction(() => !document.querySelector('#saveProject').disabled);
+  await page.locator('#menuOpen').tap();
+  await page.locator('#projectsOpen').tap();
+  await page.locator('#closeProject').tap();
+  await page.waitForFunction(() => Snip.state() === null);
+  await page.reload();
+  await page.waitForFunction(() => window.Snip);
+  await page.evaluate(() => Snip.ready);
+  assert.equal(await page.evaluate(() => Snip.state()), null);
+  await page.locator('#projectFile').setInputFiles({ name: 'saved.snip', mimeType: 'application/x-snip', buffer: await readFile(path) });
+  await page.waitForFunction(() => Snip.state()?.edits.length === 1 && !document.querySelector('#open').disabled);
+  assert.deepEqual(await page.evaluate(() => Snip.state().edits), original.edits);
+  await page.locator('#undo').tap();
+  await page.waitForFunction(() => Snip.state().edits.length === 0);
+  await page.locator('#menuOpen').tap();
+  await page.locator('#projectsOpen').tap();
+  await page.locator('#closeProject').tap();
+  await page.locator('#replaceImage[open]').waitFor();
+  // A canceled native save picker must leave both the document and prompt intact.
+  await page.evaluate(() => { window.showSaveFilePicker = async () => { throw new DOMException('Canceled', 'AbortError'); }; });
+  await page.locator('#replaceExport').tap();
+  assert.ok(await page.evaluate(() => Snip.state()));
+  assert.equal(await page.locator('#replaceImage').isVisible(), true);
+  await page.locator('#replaceContinue').tap();
+  await page.waitForFunction(() => Snip.state() === null);
+});
+
+test('project saves reuse one writable file after edits, reload and reopening', async t => {
+  const page = await editor(t);
+  await page.addInitScript(() => {
+    window.projectPickerCount = 0;
+    window.showSaveFilePicker = async () => {
+      window.projectPickerCount++;
+      return (await navigator.storage.getDirectory()).getFileHandle('project.snip', { create: true });
+    };
+    window.showOpenFilePicker = async () => [await (await navigator.storage.getDirectory()).getFileHandle('project.snip')];
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.Snip);
+  await page.evaluate(() => Snip.ready);
+  await sample(page);
+  async function save() {
+    await page.locator('#menuOpen').tap();
+    await page.locator('#projectsOpen').tap();
+    await page.locator('#saveProject').tap();
+    await page.waitForFunction(() => !document.querySelector('#saveProject').disabled);
+    await page.evaluate(() => Snip.flush());
+  }
+  async function contents() {
+    return page.evaluate(async () => JSON.parse(await (await (await (await navigator.storage.getDirectory()).getFileHandle('project.snip')).getFile()).text()));
+  }
+  await save();
+  assert.equal(await page.evaluate(() => projectPickerCount), 1);
+  assert.equal((await contents()).state.edits.length, 0);
+  await page.locator('#apply').tap();
+  await page.waitForFunction(() => Snip.state().edits.length === 1 && !document.querySelector('#open').disabled);
+  await save();
+  assert.equal(await page.evaluate(() => projectPickerCount), 1);
+  assert.equal((await contents()).state.edits.length, 1);
+  await page.reload();
+  await page.waitForFunction(() => window.Snip);
+  await page.evaluate(() => Snip.ready);
+  await page.locator('#undo').tap();
+  await save();
+  assert.equal(await page.evaluate(() => projectPickerCount), 0);
+  assert.equal((await contents()).state.edits.length, 0);
+  await page.locator('#menuOpen').tap();
+  await page.locator('#projectsOpen').tap();
+  await page.locator('#closeProject').tap();
+  await page.waitForFunction(() => Snip.state() === null);
+  await page.locator('#menuOpen').tap();
+  await page.locator('#projectsOpen').tap();
+  await page.locator('#openProject').tap();
+  await page.waitForFunction(() => Snip.state() && !document.querySelector('#open').disabled);
+  await page.locator('#apply').tap();
+  await page.waitForFunction(() => Snip.state().edits.length === 1 && !document.querySelector('#open').disabled);
+  await save();
+  assert.equal(await page.evaluate(() => projectPickerCount), 0);
+  assert.equal((await contents()).state.edits.length, 1);
+  // Opening a different image must detach the previous project's destination.
+  await page.locator('#file').setInputFiles('web/assets/sample-feed.png');
+  await page.waitForFunction(() => Snip.state()?.name === 'sample-feed.png' && !document.querySelector('#open').disabled);
+  await save();
+  assert.equal(await page.evaluate(() => projectPickerCount), 1);
+});
+
+test('Projects submenu isolates file types and Save As switches the active destination', async t => {
+  const page = await editor(t, 360);
+  await sample(page);
+  await page.evaluate(() => {
+    window.picks = 0;
+    window.cancelSave = false;
+    window.showSaveFilePicker = async () => {
+      if (window.cancelSave) throw new DOMException('Canceled', 'AbortError');
+      return (await navigator.storage.getDirectory()).getFileHandle(`copy-${++window.picks}.snip`, {create:true});
+    };
+  });
+  async function action(id) {
+    await page.locator('#menuOpen').tap();
+    await page.locator('#projectsOpen').tap();
+    await page.locator(`#${id}`).tap();
+    await page.waitForFunction(() => !document.querySelector('#saveProject').disabled);
+    await page.evaluate(() => Snip.flush());
+  }
+  await page.locator('#menuOpen').tap();
+  assert.equal(await page.locator('#open').innerText(), 'Open Image');
+  assert.equal(await page.locator('#saveProject').isVisible(), false);
+  await page.locator('#projectsOpen').tap();
+  assert.deepEqual(await page.locator('#projectMenu button').allTextContents(), ['Projects', 'Open', 'Save', 'Save As', 'Close']);
+  await page.locator('#projectsBack').tap();
+  assert.equal(await page.locator('#open').isVisible(), true);
+  await page.locator('#projectsOpen').tap();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#open').isVisible(), true);
+  await page.locator('#menuOpen').tap();
+  await action('saveProject');
+  await page.locator('#apply').tap();
+  await page.waitForFunction(() => Snip.state().edits.length === 1 && !document.querySelector('#open').disabled);
+  await action('saveProjectAs');
+  await page.locator('#undo').tap();
+  await action('saveProject');
+  assert.equal(await page.evaluate(() => picks), 2);
+  const saved = await page.evaluate(async () => {
+    const dir = await navigator.storage.getDirectory();
+    return Promise.all([1,2].map(async n => JSON.parse(await (await (await dir.getFileHandle(`copy-${n}.snip`)).getFile()).text()).state.edits.length));
+  });
+  assert.deepEqual(saved, [0, 0]);
+  await page.evaluate(() => { window.cancelSave = true; });
+  await action('saveProjectAs');
+  await page.locator('#redo').tap();
+  await action('saveProject');
+  assert.equal(await page.evaluate(() => picks), 2);
+  assert.equal(await page.evaluate(async () => JSON.parse(await (await (await (await navigator.storage.getDirectory()).getFileHandle('copy-2.snip')).getFile()).text()).state.edits.length), 1);
+  const before = await page.evaluate(() => Snip.state().edits);
+  await page.locator('#file').setInputFiles({name:'wrong.snip',mimeType:'application/x-snip',buffer:Buffer.from('{}')});
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Use Projects'));
+  assert.deepEqual(await page.evaluate(() => Snip.state().edits), before);
+  await page.locator('#projectFile').setInputFiles('web/assets/sample-feed.png');
+  await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Choose a .snip project file.');
+  assert.deepEqual(await page.evaluate(() => Snip.state().edits), before);
+});
+
+test('Open Image uses the image input even when project file access is available', async t => {
+  const page = await editor(t);
+  await page.evaluate(() => {
+    window.projectOpens = 0;
+    window.showOpenFilePicker = async () => { window.projectOpens++; throw new DOMException('Canceled', 'AbortError'); };
+  });
+  await page.locator('#menuOpen').tap();
+  const first = page.waitForEvent('filechooser');
+  await page.locator('#open').tap();
+  const imagePicker = await first;
+  assert.equal(await imagePicker.element().getAttribute('accept'), 'image/*');
+  await imagePicker.setFiles([]);
+  assert.equal(await page.evaluate(() => Snip.state()), null);
+  const second = page.waitForEvent('filechooser');
+  await page.locator('#empty').tap();
+  await (await second).setFiles('web/assets/sample-feed.png');
+  await page.waitForFunction(() => Snip.state()?.name === 'sample-feed.png' && !document.querySelector('#open').disabled);
+  assert.equal(await page.evaluate(() => projectOpens), 0);
+  await page.locator('#menuOpen').tap();
+  await page.locator('#projectsOpen').tap();
+  await page.locator('#openProject').tap();
+  await page.locator('#replaceContinue').tap();
+  await page.waitForFunction(() => projectOpens === 1 && !document.querySelector('#open').disabled);
+  assert.equal(await page.evaluate(() => Snip.state().name), 'sample-feed.png');
 });

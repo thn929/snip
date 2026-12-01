@@ -32,11 +32,13 @@ public class MainActivity extends Activity {
     final ExecutorService worker=STORAGE_WORKER;
     final Set<String> pendingSources=new HashSet<>(), pendingExportFiles=new HashSet<>();
     String activeSource;
+    Uri projectUri;
     final Map<String,ExportFile> exports=new HashMap<>();
     volatile boolean destroyed;
     Uri incoming;
     long pickerId=-1,createId=-1;
     File createFile;
+    boolean createProject;
     File directory(){File dir=new File(getFilesDir(),"shared-editor");if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("Private storage unavailable");return dir;}
     AtomicFile sessionFile(){return new AtomicFile(new File(directory(),"session.json"));}
     @Override public void onCreate(Bundle state){
@@ -164,14 +166,20 @@ public class MainActivity extends Activity {
             }
 
             case "bootstrap":work(id,()->bootstrap().put("reduceMotion",!android.animation.ValueAnimator.areAnimatorsEnabled()));break;
-            case "open":if(pickerId>=0){reply(id,null,"An image picker is already open.");break;}pickerId=id;Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(picker,PICK);break;
+            case "open":
+                if(pickerId>=0){reply(id,null,"A picker is already open.");break;}
+                pickerId=id;
+                try{openPicker(payload.optString("kind").equals("project"));}
+                catch(Exception error){pickerId=-1;throw error;}
+                break;
             case "adoptSource":work(id,()->{
                 String sourceId=payload.getString("sourceId");sourceFile(sourceId);
-                activeSource=sourceId;pendingSources.remove(sourceId);return new JSONObject();
+                activeSource=sourceId;projectUri=payload.optString("projectUri").isEmpty()?null:Uri.parse(payload.getString("projectUri"));pendingSources.remove(sourceId);return new JSONObject();
             });break;
             case "releaseSource":work(id,()->{
                 pendingSources.remove(payload.optString("sourceId"));cleanupFiles();return new JSONObject();
             });break;
+            case "clearSession":work(id,()->{sessionFile().delete();new File(getFilesDir(),"source.png").delete();activeSource=null;projectUri=null;cleanupFiles();return new JSONObject();});break;
             case "saveSession":work(id,()->saveSession(payload));break;
             case "beginExport":work(id,()->{cleanupFiles();long size=payload.getLong("size");if(size<8||!exports.isEmpty())throw new IOException("An export is already in progress or empty.");String exportId=UUID.randomUUID().toString();ExportFile output=new ExportFile(new File(getCacheDir(),"snip-"+exportId+".png"),size);exports.put(exportId,output);return json("exportId",exportId);});break;
             case "exportChunk":work(id,()->{ExportFile output=exportFile(payload);byte[] bytes=Base64.decode(payload.getString("data"),Base64.DEFAULT);if(bytes.length>65536||output.written+bytes.length>output.size)throw new IOException("Invalid export chunk");output.stream.write(bytes);output.written+=bytes.length;return new JSONObject();});break;
@@ -180,12 +188,32 @@ public class MainActivity extends Activity {
             default:reply(id,null,"Unknown platform operation");
         }
     }
+    void openPicker(boolean project){
+        if(project){
+            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                .putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/x-snip","application/octet-stream"})
+                .addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(picker,PICK);
+            return;
+        }
+        boolean photoPicker=Build.VERSION.SDK_INT>=33 ||
+            (Build.VERSION.SDK_INT>=30 && android.os.ext.SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R)>=2);
+        if(photoPicker){
+            try{
+                startActivityForResult(new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*"),PICK);
+                return;
+            }catch(ActivityNotFoundException unavailable){/* Older system providers use the image document picker. */}
+        }
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+            .addCategory(Intent.CATEGORY_OPENABLE),PICK);
+    }
     JSONObject descriptor(String sourceId,String name)throws JSONException{return new JSONObject().put("sourceId",sourceId).put("url",ORIGIN+"/data/"+sourceId).put("name",name);}
     JSONObject bootstrap()throws Exception{
         cleanupFiles();
         Uri pending=incoming;incoming=null;
         if(pending!=null)return new JSONObject().put("descriptor",importImage(pending));
-        try(FileInputStream input=sessionFile().openRead()){JSONObject saved=new JSONObject(readText(input));sourceFile(saved.getString("sourceId"));return new JSONObject().put("descriptor",descriptor(saved.getString("sourceId"),saved.getJSONObject("state").optString("name","Screenshot"))).put("session",saved.getJSONObject("state"));}
+        try(FileInputStream input=sessionFile().openRead()){JSONObject saved=new JSONObject(readText(input));sourceFile(saved.getString("sourceId"));return new JSONObject().put("descriptor",descriptor(saved.getString("sourceId"),saved.getJSONObject("state").optString("name","Screenshot")).put("projectUri",saved.optString("projectUri"))).put("session",saved.getJSONObject("state"));}
         catch(FileNotFoundException absent){/* First shared-editor launch: migrate 1.0–1.4 without changing source. */}
         File legacy=new File(getFilesDir(),"source.png");if(!legacy.isFile())return new JSONObject();
         SharedPreferences prefs=getPreferences(0);String color=String.format(Locale.ROOT,"#%06x",prefs.getInt("redactColor",Color.BLACK)&0xffffff);
@@ -194,9 +222,27 @@ public class MainActivity extends Activity {
     }
     JSONObject saveSession(JSONObject payload)throws Exception{
         String sourceId=payload.getString("sourceId");sourceFile(sourceId);JSONObject state=payload.getJSONObject("state");if(state.getInt("version")!=1)throw new IOException("Unsupported session version");state.getJSONArray("edits");state.getJSONArray("redo");
-        byte[] bytes=new JSONObject().put("sourceId",sourceId).put("state",state).toString().getBytes(StandardCharsets.UTF_8);AtomicFile atomic=sessionFile();FileOutputStream output=null;try{output=atomic.startWrite();output.write(bytes);atomic.finishWrite(output);}catch(Exception error){if(output!=null)atomic.failWrite(output);throw error;}cleanupFiles();return new JSONObject();
+        byte[] bytes=new JSONObject().put("sourceId",sourceId).put("state",state).put("projectUri",projectUri==null?"":projectUri.toString()).toString().getBytes(StandardCharsets.UTF_8);AtomicFile atomic=sessionFile();FileOutputStream output=null;try{output=atomic.startWrite();output.write(bytes);atomic.finishWrite(output);}catch(Exception error){if(output!=null)atomic.failWrite(output);throw error;}cleanupFiles();return new JSONObject();
     }
     JSONObject importImage(Uri uri)throws Exception{
+        String displayName="";
+        try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}catch(Exception ignored){}
+        if(displayName.toLowerCase(Locale.ROOT).endsWith(".snip")) {
+            JSONObject saved;
+            try(InputStream input=getContentResolver().openInputStream(uri)){saved=new JSONObject(readText(input));}
+            if(!saved.optString("format").equals("snip")||saved.optInt("version")!=1)throw new IOException("Invalid snip project");
+            String image=saved.getString("image"),prefix="data:image/png;base64,";
+            if(!image.startsWith(prefix))throw new IOException("Invalid project image");
+            byte[] bytes=Base64.decode(image.substring(prefix.length()),Base64.DEFAULT);
+            Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+            if(bitmap==null)throw new IOException("Invalid project image");
+            String sourceId="source-"+UUID.randomUUID()+".png";
+            try(FileOutputStream output=new FileOutputStream(new File(directory(),sourceId))){png(bitmap,output);}
+            JSONObject state=saved.getJSONObject("state");
+            pendingSources.add(sourceId);
+            try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);}catch(SecurityException ignored){}
+            return descriptor(sourceId,state.optString("name","Screenshot")).put("projectState",state).put("projectUri",uri.toString());
+        }
         Bitmap bitmap=decode(uri);if(bitmap==null)throw new IOException("Could not open this image");String id="source-"+UUID.randomUUID()+".png";File target=new File(directory(),id);try(FileOutputStream output=new FileOutputStream(target)){png(bitmap,output);}catch(Exception error){target.delete();throw error;}
         String name="Screenshot";try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);}catch(Exception ignored){}
         pendingSources.add(id);return descriptor(id,name);
@@ -217,12 +263,18 @@ public class MainActivity extends Activity {
             String exportId=payload.getString("exportId");
             output=exportFile(payload);output.stream.close();exports.remove(exportId);
             if(output.written!=output.size)throw new IOException("Incomplete PNG export");
+            boolean project=payload.optBoolean("project",false);
             BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
             BitmapFactory.decodeFile(output.file.getPath(),options);
-            if(options.outWidth<1||options.outHeight<1||!"image/png".equals(options.outMimeType))throw new IOException("Invalid PNG export");
+            if(!project&&(options.outWidth<1||options.outHeight<1||!"image/png".equals(options.outMimeType)))throw new IOException("Invalid PNG export");
             File file=output.file;
             String action=payload.getString("action");
             if(!action.equals("share")&&!action.equals("save"))throw new IOException("Invalid export action");
+            if(project&&!payload.optBoolean("saveAs")&&projectUri!=null){
+                try{writeDestination(file,projectUri);reply(id,json("saved",true),null);}
+                finally{discardExport(file);}
+                return;
+            }
             // Preserve ownership between finishing transfer and the UI picker.
             pendingExportFiles.add(file.getName());
             runOnUiThread(()->{
@@ -246,8 +298,8 @@ public class MainActivity extends Activity {
                     }catch(Exception error){worker.execute(()->discardExport(file));reply(id,null,"Sharing unavailable");}
                 }else{
                     if(createId>=0){worker.execute(()->discardExport(file));reply(id,null,"A save picker is already open");return;}
-                    createId=id;createFile=file;
-                    Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("image/png").addCategory(Intent.CATEGORY_OPENABLE)
+                    createId=id;createFile=file;createProject=project;
+                    Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(project?"application/x-snip":"image/png").addCategory(Intent.CATEGORY_OPENABLE)
                         .putExtra(Intent.EXTRA_TITLE,payload.optString("filename","snip-"+new java.text.SimpleDateFormat("yyyy-MM-dd-HHmmss",Locale.US).format(new Date())+".png"));
                     try{startActivityForResult(intent,CREATE);}
                     catch(Exception error){createId=-1;createFile=null;worker.execute(()->discardExport(file));reply(id,null,"Save dialog unavailable");}
@@ -258,6 +310,11 @@ public class MainActivity extends Activity {
             reply(id,null,error.getMessage());
         }
     });}
+    void writeDestination(File file,Uri uri)throws IOException{
+        try(InputStream input=new FileInputStream(file);OutputStream output=getContentResolver().openOutputStream(uri,"wt")){
+            if(output==null)throw new IOException("Could not open destination");copy(input,output);
+        }
+    }
     void discardExport(File file){
         if(file==null)return;
         pendingExportFiles.remove(file.getName());deleteQuietly(file);
@@ -313,12 +370,15 @@ public class MainActivity extends Activity {
             if(result==RESULT_OK&&data!=null&&data.getData()!=null)work(id,()->importImage(data.getData()));
             else try{reply(id,json("canceled",true),null);}catch(Exception ignored){}
         }else if(request==CREATE){
-            long id=createId;File file=createFile;createId=-1;createFile=null;if(id<0)return;
+            long id=createId;File file=createFile;boolean project=createProject;createId=-1;createFile=null;createProject=false;if(id<0)return;
             work(id,()->{
                 try{
                     if(result!=RESULT_OK||data==null||data.getData()==null)return json("canceled",true);
-                    try(InputStream input=new FileInputStream(file);OutputStream output=getContentResolver().openOutputStream(data.getData())){
-                        if(output==null)throw new IOException("Could not open destination");copy(input,output);
+                    Uri target=data.getData();
+                    writeDestination(file,target);
+                    if(project){
+                        try{getContentResolver().takePersistableUriPermission(target,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);}catch(SecurityException ignored){}
+                        projectUri=target;
                     }
                     return json("saved",true);
                 }finally{discardExport(file);}
