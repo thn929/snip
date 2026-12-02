@@ -1,6 +1,13 @@
 // Generated from RELEASE_NOTES.md. Do not edit directly.
 export const releaseNotes = [
   {
+    "date": "December 2, 2026",
+    "id": "2026-12-02-01",
+    "changes": [
+      "Cover sensitive details with Marker or Tape, featuring varied strokes, torn edges, and realistic paper textures."
+    ]
+  },
+  {
     "date": "December 1, 2026",
     "id": "2026-12-01-01",
     "changes": [

@@ -639,3 +639,79 @@ test('slow encoding shows persistent feedback and clears on success and failure'
     if (fail) assert.match(await page.locator('#toast').textContent(), /could not be stored/);
   }
 });
+
+test('24 MP tape drawing keeps live and committed texture canvases bounded', async t => {
+  const page=await editor(t);
+  const fixture=await page.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=6000;c.height=4000;
+    c.getContext('2d').fillRect(0,0,c.width,c.height);
+    return c.toDataURL().split(',')[1];
+  });
+  await page.locator('#file').setInputFiles({name:'large.png',mimeType:'image/png',buffer:Buffer.from(fixture,'base64')});
+  await page.waitForFunction(()=>Snip.state()&&!document.querySelector('#open').disabled);
+  await page.locator('[data-mode="redact"]').tap();
+  await page.locator('[data-texture="8"]').tap();
+  await page.evaluate(()=>{
+    window.textureCanvasSizes=[];
+    const original=HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL=function(...args){
+      textureCanvasSizes.push([this.width,this.height]);
+      return original.apply(this,args);
+    };
+  });
+  const rect=await page.locator('#canvas').boundingBox();
+  await page.mouse.move(rect.x+rect.width*.1,rect.y+rect.height*.1);
+  await page.mouse.down();
+  await page.mouse.move(rect.x+rect.width*.9,rect.y+rect.height*.9,{steps:6});
+  await page.mouse.up();
+  const result=await page.evaluate(()=>({sizes:textureCanvasSizes,edits:Snip.state().edits}));
+  assert.equal(result.edits.length,1);
+  assert.equal(result.edits[0][7],8);
+  assert(result.edits[0][1]-result.edits[0][0]>4000);
+  assert(result.sizes.length>=2);
+  for(const [w,h] of result.sizes) {
+    assert(w*h<=262144,'committed tape preview stays within one MiB of RGBA pixels');
+    assert(Math.max(w,h)<=2048);
+  }
+  assert(result.sizes.slice(0,-1).every(([w,h])=>w*h<=65536),'live drawing uses the smaller preview budget');
+});
+
+test('marker and tape resize as plain rectangles through orientation changes, then restore texture', async t => {
+  for(const texture of [5,8]) {
+    const page=await editor(t);
+    await sample(page);
+    await page.locator('[data-mode="redact"]').tap();
+    await page.locator(`[data-texture="${texture}"]`).tap();
+    const rect=await page.locator('#canvas').boundingBox();
+    const x=rect.x+rect.width*.2,y=rect.y+rect.height*.12;
+    await page.mouse.move(x,y);await page.mouse.down();
+    await page.mouse.move(x+rect.width*.55,y+rect.height*.04,{steps:5});await page.mouse.up();
+    const fill=page.locator('#boxFills .box-fill');
+    assert.notEqual(await fill.evaluate(el=>el.style.backgroundImage),'none');
+    let previousSeed;
+    for(const [dx,dy] of [[.15,.2],[.6,.04]]) {
+      previousSeed=await page.evaluate(()=>Snip.state().edits.at(-1)[8]);
+      const handle=await page.locator('[data-box-corner="br"]').boundingBox();
+      await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();
+      await page.mouse.move(x+rect.width*dx,y+rect.height*dy,{steps:6});
+      const live=await fill.evaluate(el=>({image:el.style.backgroundImage,color:el.style.backgroundColor,width:parseFloat(el.style.width),height:parseFloat(el.style.height)}));
+      assert.equal(live.image,'none');assert.notEqual(live.color,'transparent');
+      assert.equal(dx>dy,live.width>live.height);
+      await page.mouse.up();
+      const restored=await fill.evaluate(el=>({image:el.style.backgroundImage,width:parseFloat(el.style.width),height:parseFloat(el.style.height)}));
+      assert.notEqual(restored.image,'none');
+      assert(restored.width>live.width&&restored.height>live.height,'decorative overflow returns on release');
+      if(texture===8) assert.notEqual(await page.evaluate(()=>Snip.state().edits.at(-1)[8]),previousSeed);
+    }
+    if(texture===8) {
+      const resizedSeed=await page.evaluate(()=>Snip.state().edits.at(-1)[8]);
+      const resizedImage=await fill.evaluate(el=>el.style.backgroundImage);
+      await page.locator('#undo').tap();
+      assert.equal(await page.evaluate(()=>Snip.state().edits.at(-1)[8]),previousSeed);
+      await page.locator('#redo').tap();
+      assert.equal(await page.evaluate(()=>Snip.state().edits.at(-1)[8]),resizedSeed);
+      assert.equal(await fill.evaluate(el=>el.style.backgroundImage),resizedImage);
+    }
+    assert.equal(await page.evaluate(()=>Snip.state().edits.at(-1)[7]),texture);
+  }
+});

@@ -6,7 +6,7 @@ import { createToolDrawer } from "./tool-drawer.mjs";
 import { createResizeEncoder } from "./editor/resize-encoding.mjs";
 import { palettes } from "./palettes.mjs";
 import { defaultExportName, pngName } from "./platform/export-name.mjs";
-import { texturePixels, texturePadding } from "./editor/texture.mjs";
+import { texturePreviewPixels, texturePadding, pixelSecondary } from "./editor/texture.mjs";
 import iro from "./vendor/iro-5.5.2.mjs";
 import { resizeFrame } from "./editor/resize.mjs";
 import { edgeSnapTarget, releaseVelocity } from "./editor/edge-snap.mjs";
@@ -543,7 +543,12 @@ function update() {
     const strokes = texture === 5 ? 'M4 6H19M3 11H21M5 16H20'
       : texture === 4 ? 'M3 12L14 4M4 17L19 6M9 19L21 10'
       : 'M4 9C7 6 16 4 19 5S9 10 5 12 10 12 18 9 21 9 12 15 6 17 10 17 19 14 20 15L16 18M7 11L17 8M7 13L18 10M8 15L18 12';
-    thumbnail.style.backgroundImage = !texture ? "none" : `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 22"><path d="${strokes}" fill="none" stroke="${redactColor}" stroke-width="${[4,5].includes(texture) ? 7 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}")`;
+    if (texture === 8) {
+      const artwork = `<path fill="${redactColor}" d="M2 3L3 7 1 11 3 14 2 18L22 17 21 14 23 10 21 7 23 3Z"/><path d="M3 4H21M7 7Q9 11 14 12M8 7Q8 11 12 14" fill="none" stroke="white" stroke-opacity=".3" stroke-width=".7"/>`;
+      thumbnail.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 22">${artwork}</svg>`)}")`;
+      return;
+    }
+    thumbnail.style.backgroundImage = texture === 7 ? `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 22"><path fill="${redactColor}" d="M0 0h24v22H0z"/><path fill="rgb(${pixelSecondary(redactColor).join(",")})" d="M0 0h4v4H0zM8 4h4v4H8zM16 0h4v4h-4zM4 12h4v4H4zM16 12h4v4h-4zM12 18h4v4h-4z"/><path fill="rgb(${pixelSecondary(redactColor).join(",")})" d="M4 4h4v4H4zM16 4h4v4h-4zM8 12h4v4H8zM20 16h4v4h-4zM0 18h4v4H0z"/></svg>`)}")` : !texture ? "none" : `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 22"><path d="${strokes}" fill="none" stroke="${redactColor}" stroke-width="${[4,5].includes(texture) ? 7 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}")`;
   });
   $("#cutColor").style.setProperty("--custom-color", cutColor);
   $("#customColor").style.setProperty("--custom-color", redactColor);
@@ -638,13 +643,13 @@ function renderImage() {
   renderBoxFills();
 }
 const textureImages = new Map();
-function textureImage(color, texture, width = 96, height = 48, seed = 1) {
+function textureImage(color, texture, width = 96, height = 48, seed = 1, maxPixels = 262144) {
   if (!texture) return "none";
   width = Math.max(1, Math.round(width)); height = Math.max(1, Math.round(height));
-  const key = [color, texture, width, height, seed].join(":");
+  const key = [color, texture, width, height, seed, maxPixels].join(":");
   if (!textureImages.has(key)) {
     const image = document.createElement("canvas");
-    const pixels = texturePixels(color, texture, width, height, seed);
+    const pixels = texturePreviewPixels(color, texture, width, height, seed, maxPixels);
     image.width = pixels.width; image.height = pixels.height;
     const context = image.getContext("2d");
     context.putImageData(new ImageData(pixels.data, pixels.width, pixels.height), 0, 0);
@@ -664,30 +669,28 @@ function renderBoxFills() {
       layer.append(fill);
     }
     const preview = gesture?.kind === "boxResize" && gesture.index === index && !gesture.finishing;
-    const textureKey = [box.color, box.texture || 0, box.w, box.h, box.id].join(":");
+    const textureKey = [box.color, box.texture || 0, box.w, box.h, box.textureSeed ?? box.id].join(":");
     let image;
     if (preview) {
-      // Stretch the image already on screen instead of rerasterizing each size.
-      const flipped = box.texture === 5 && (box.h > box.w) !== (gesture.original.h > gesture.original.w);
-      image = flipped
-        ? textureImage(box.color, box.texture, box.h > box.w ? 96 : 128, box.h > box.w ? 128 : 96, box.id)
-        : gesture.texturePreview ??= fill.textureUrl || textureImage(box.color, box.texture, 128, 96, box.id);
+      // Use the exact opaque rectangle while dragging; texture returns on release.
+      image = "none";
     } else if (fill.textureKey === textureKey) {
       image = fill.textureUrl;
     } else {
-      image = textureImage(box.color, box.texture, box.w, box.h, box.id);
+      image = textureImage(box.color, box.texture, box.w, box.h, box.textureSeed ?? box.id);
       fill.textureKey = textureKey;
       fill.textureUrl = image;
     }
-    const pad = box.texture ? texturePadding(box.texture) : 0;
+    const textured = box.texture && !preview;
+    const pad = textured ? texturePadding(box.texture) : 0;
     Object.assign(fill.style, {
       left: (box.x - pad) + "px",
       top: (box.y - pad) + "px",
       width: (box.w + (pad * 2)) + "px",
       height: (box.h + (pad * 2)) + "px",
-      backgroundColor: box.texture ? "transparent" : box.color,
-      backgroundImage: box.texture ? `${image}, linear-gradient(${box.color}, ${box.color})` : "none",
-      backgroundSize: box.texture ? `100% 100%, calc(100% - ${pad * 2}px) calc(100% - ${pad * 2}px)` : "auto",
+      backgroundColor: textured ? "transparent" : box.color,
+      backgroundImage: textured ? `${image}, linear-gradient(${box.color}, ${box.color})` : "none",
+      backgroundSize: textured ? `100% 100%, calc(100% - ${pad * 2}px) calc(100% - ${pad * 2}px)` : "auto",
       backgroundPosition: "center",
       backgroundRepeat: "no-repeat",
     });
@@ -726,7 +729,7 @@ function renderBoxControls() {
         if (selectedBox !== index) editHaptic("tick");
         selectedBox = index;
         redactColor = box.color;
-        redactTexture = box.texture || 0;
+        redactTexture = box.texture === 9 ? 0 : box.texture || 0;
         update();
       }
     };
@@ -1081,7 +1084,7 @@ stage.onpointerdown = (e) => {
       const newlySelected = selectedBox !== hit;
       selectedBox = hit;
       redactColor = boxes[hit].color;
-      redactTexture = boxes[hit].texture || 0;
+      redactTexture = boxes[hit].texture === 9 ? 0 : boxes[hit].texture || 0;
       gesture = {
         kind: "boxMove",
         newlySelected,
@@ -1138,6 +1141,9 @@ stage.onpointerdown = (e) => {
   if ((mode === "cut" || mode === "crop") &&
       ["handle", "corner", "edge"].includes(gesture.kind)) editHaptic("tick");
 };
+function newTextureSeed() {
+  return (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1;
+}
 function draftMarkerPreview(g, width, height) {
   const vertical = redactTexture === 5 && height > width;
   const key = vertical ? "vertical" : "horizontal";
@@ -1284,7 +1290,9 @@ stage.onpointermove = (e) => {
       box = $("#redaction");
     Object.assign(box.style, {
       display: "block",
-      backgroundImage: draftMarkerPreview(g, Math.abs(start.x-ip.x), Math.abs(start.y-ip.y)),
+      backgroundImage: [7,8,9].includes(redactTexture) ? textureImage(redactColor, redactTexture,
+        Math.max(1, Math.round(Math.abs(start.x-ip.x))), Math.max(1, Math.round(Math.abs(start.y-ip.y))), redactTexture === 8 ? (g.textureSeed ??= newTextureSeed()) : project.nextBoxId, 65536)
+        : draftMarkerPreview(g, Math.abs(start.x-ip.x), Math.abs(start.y-ip.y)),
       backgroundSize: "100% 100%",
       left: px + Math.min(start.x, ip.x) * scale + "px",
       top: py + Math.min(start.y, ip.y) * scale + "px",
@@ -1321,7 +1329,12 @@ function finish(e) {
   let settlingBox = null;
   if (g?.kind === "boxMove" && g.newlySelected && !g.changed) editHaptic("tick");
   if ((g?.kind === "boxMove" || g?.kind === "boxResize") && g.changed) {
-    project.updateBox(boxes[g.index]);
+    const box = boxes[g.index];
+    if (g.kind === "boxResize" && box.texture === 8 &&
+        (box.w !== g.original.w || box.h !== g.original.h)) {
+      box.textureSeed = newTextureSeed();
+    }
+    project.updateBox(box);
     editHaptic();
     settlingBox = g.index;
     dirty = true;
@@ -1334,7 +1347,7 @@ function finish(e) {
       w = Math.ceil(Math.max(g.ip.x, g.end.x)) - x,
       h = Math.ceil(Math.max(g.ip.y, g.end.y)) - y;
     if (w && h) {
-      project.addBox({ x, y, w, h, color: redactColor, texture: redactTexture });
+      project.addBox({ x, y, w, h, color: redactColor, texture: redactTexture, ...(redactTexture === 8 ? {textureSeed:g.textureSeed ?? newTextureSeed()} : {}) });
       editHaptic();
       selectedBox = null;
       dirty = true;
@@ -1885,7 +1898,7 @@ async function loadDescriptor(descriptor, state = null) {
     cutStyle = [1,2].includes(state?.cutStyle) ? state.cutStyle : 0;
     cutColor = /^#[0-9a-f]{6}$/i.test(state?.cutColor) ? state.cutColor : "#fffcf5";
     redactColor = state?.redactColor || "#000000";
-    redactTexture = [0,4,5,6].includes(state?.redactTexture) ? state.redactTexture : state?.redactTexture === 3 ? 6 : 0;
+    redactTexture = [0,4,5,6,7,8].includes(state?.redactTexture) ? state.redactTexture : state?.redactTexture === 3 ? 6 : 0;
     dirty = state?.dirty || false;
     boxes = [];
     selectedBox = null;
@@ -2168,7 +2181,7 @@ $("#textureOptions").onclick = (event) => {
   editHaptic("tick");
   redactTexture = Number(button.dataset.texture);
   if (selectedBox !== null) {
-    project.updateBox({ ...boxes[selectedBox], texture: redactTexture });
+    project.updateBox({ ...boxes[selectedBox], texture: redactTexture, ...(redactTexture === 8 && !boxes[selectedBox].textureSeed ? {textureSeed:newTextureSeed()} : {}) });
     dirty = true;
     syncProject();
   }

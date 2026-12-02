@@ -1709,3 +1709,7 @@ html[data-reduced-motion="true"] .gesture-hint { transition: none; }
 }
 #processingStatus strong, #processingStatus span { display: block; }
 #processingStatus span { margin-top: 6px; font-size: 14px; line-height: 1.45; color: var(--muted); }
+
+/* Named styles stay readable in the phone drawer. */
+#textureOptions button { flex-direction: column; gap: 3px; padding: 5px 2px; }
+#textureOptions span { width: 42px; height: 23px; }

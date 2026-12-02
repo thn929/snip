@@ -1,4 +1,5 @@
-// Seeded, full-box strokes. No repeated image tiles; no source-image sampling.
+import {stampWidth, stampHeight, stampRows} from "./censored-stamp.mjs";
+// Seeded patterns independent of source image pixels.
 function random(seed) {
   let n = (seed | 0) || 1;
   return () => { n ^= n << 13; n ^= n >>> 17; n ^= n << 5; return (n >>> 0) / 4294967296; };
@@ -26,7 +27,7 @@ export function textureMask(style, width, height, seed = 1, pad = 0, edgesOnly =
       mask[i] = Math.max(mask[i], Math.round(coverage * strength));
     }
   }
-  function curve(points, radius, strength) {
+  function curve(points, radius, strength, variedEnds = false) {
     if ([4, 5].includes(style)) {
       // Bring broad strokes inward instead of clipping or narrowing their tips.
       // A smooth shoulder preserves the wandering path near the perimeter.
@@ -36,7 +37,10 @@ export function textureMask(style, width, height, seed = 1, pad = 0, edgesOnly =
         const softMax = (v, lo) => lo + softness * Math.log1p(Math.exp(Math.min(700, (v - lo) / softness)));
         return size - softMax(size - softMax(value, inset), inset);
       };
-      points = points.map(([x, y]) => [contain(x, width), contain(y, height)]);
+      points = points.map(([x, y]) => [
+        variedEnds && width >= height ? x : contain(x, width),
+        variedEnds && height > width ? y : contain(y, height),
+      ]);
     }
     // Catmull-Rom curves keep the individual gestures smooth rather than zigzagged.
     for (let i = 0; i < points.length - 1; i++) {
@@ -165,14 +169,16 @@ export function textureMask(style, width, height, seed = 1, pad = 0, edgesOnly =
     const vertical = height > width, length = vertical ? height : width, breadth = vertical ? width : height;
     const radius = markerRadius(width,height) * 1.6;
     for(let offset=0;offset<=breadth+radius*.4;offset+=radius*(1.05+rand()*.4)) {
-      const start=(rand()-.5)*radius*.65, end=length+(rand()-.5)*radius*.65;
+      // Independent starts and stops give each broad pass a different overrun.
+      // Keep the complete rounded tip within the existing decorative padding.
+      const start=(rand()*1.3-.55)*radius, end=length+(rand()*1.3-.75)*radius;
       const bow=(rand()-.5)*radius*.65;
       const points=Array.from({length:9},(_,i)=>{
         const along=start+(end-start)*i/8;
         const across=offset+Math.sin(i*Math.PI/8)*bow+(rand()-.5)*radius*.25;
         return vertical?[across,along]:[along,across];
       });
-      curve(points,radius,255);
+      curve(points,radius,255,true);
     }
   }
   // Smooth opaque felt-tip strokes, without graphite grain.
@@ -180,8 +186,25 @@ export function textureMask(style, width, height, seed = 1, pad = 0, edgesOnly =
 }
 // Only decorative stroke ends extend beyond the opaque rectangular mask.
 export const TEXTURE_PAD = 12;
-export function texturePadding(style) { return style === 6 ? 42 : [4,5].includes(style) ? 32 : TEXTURE_PAD; }
+export function texturePadding(style) { if (style === 9 || style === 7) return 0; if (style === 8) return 48; return style === 6 ? 42 : [4,5].includes(style) ? 32 : TEXTURE_PAD; }
 export function texturePixels(color, style, width, height, seed = 1) {
+  if (style === 8) return tapePixels(color, width, height, seed);
+  if (style === 9) return labelPixels(color, style, width, height, seed);
+  if (style === 7) {
+    const base = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
+    const secondary = pixelSecondary(color);
+    const data = new Uint8ClampedArray(width * height * 4);
+    const rand = random(seed * 7919 + 7 * 104729);
+    const cell = Math.max(3, Math.min(12, Math.round(Math.min(width,height) / 8)));
+    for (let y=0;y<height;y+=cell) for (let x=0;x<width;x+=cell) {
+      const ink = rand() < .7 ? base : secondary;
+      for(let dy=y;dy<Math.min(height,y+cell);dy++) for(let dx=x;dx<Math.min(width,x+cell);dx++) {
+        const i=(dy*width+dx)*4;
+        data.set([...ink,255],i);
+      }
+    }
+    return {data,width,height,pad:0};
+  }
   const pad = texturePadding(style), outputWidth = width + pad * 2, outputHeight = height + pad * 2;
   const data = new Uint8ClampedArray(outputWidth * outputHeight * 4);
   const marks = textureMask(style, width, height, seed, pad, true);
@@ -224,4 +247,267 @@ export function texturePixels(color, style, width, height, seed = 1) {
     }
   }
   return { data, width: outputWidth, height: outputHeight, pad };
+}
+
+// Neutral accents keep the chosen ink dominant across bright and dark colors.
+export function pixelSecondary(color) {
+  const rgb = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
+  const luminance = rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+  return luminance > 150 ? [48,52,58] : [224,226,230];
+}
+
+// Both decorative styles cover every selected pixel, including under lettering
+// and torn ends. Decoration never samples or reveals the source image.
+function labelPixels(color, style, width, height, seed) {
+  const pad = texturePadding(style), stride = width + pad * 2;
+  const data = new Uint8ClampedArray(stride * (height + pad * 2) * 4);
+  const base = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
+  const accent = pixelSecondary(color), rand = random(seed * 7919 + style * 104729);
+  const vertical = height > width, length = vertical ? height : width, breadth = vertical ? width : height;
+  const put = (along, across, ink) => {
+    const x = vertical ? across : along, y = vertical ? along : across;
+    data.set([...ink, 255], ((y + pad) * stride + x + pad) * 4);
+  };
+  for (let across = 0; across < breadth; across++) {
+    const left = style === 8 ? 3 + Math.floor(rand() * 8) : 0;
+    const right = style === 8 ? 3 + Math.floor(rand() * 8) : 0;
+    for (let along = -left; along < length + right; along++) {
+      // Subtle opaque edge bands suggest tape without translucent adhesive.
+      const edge = style === 8 && (across < 2 || across >= breadth - 2);
+      put(along, across, edge ? base.map((c,i) => Math.round(c * .82 + accent[i] * .18)) : base);
+    }
+  }
+  if (style === 9) {
+    // Fit the tilted stamp to the short side, then tile at a readable size.
+    const angle = -.16, cos = Math.cos(angle), sin = Math.sin(angle);
+    const boundsW = stampWidth * cos + stampHeight * Math.abs(sin);
+    const boundsH = stampHeight * cos + stampWidth * Math.abs(sin);
+    const scale = Math.max(.005, Math.min((length - 2) / boundsW, (breadth - 2) / boundsH, 1.2));
+    const tileW = boundsW * scale + 5, tileH = boundsH * scale + 5;
+    const columns = Math.max(1, Math.floor(length / tileW));
+    const rows = Math.max(1, Math.floor(breadth / tileH));
+    const startX = (length - (columns - 1) * tileW) / 2;
+    const startY = (breadth - (rows - 1) * tileH) / 2;
+    for (let across = 0; across < breadth; across++) for (let along = 0; along < length; along++) {
+      const col = Math.max(0, Math.min(columns - 1, Math.round((along - startX) / tileW)));
+      const row = Math.max(0, Math.min(rows - 1, Math.round((across - startY) / tileH)));
+      const dx = (along + .5 - startX - col * tileW) / scale;
+      const dy = (across + .5 - startY - row * tileH) / scale;
+      const u = Math.floor(dx * cos + dy * sin + stampWidth / 2);
+      const v = Math.floor(-dx * sin + dy * cos + stampHeight / 2);
+      let ink = false;
+      if (u >= 0 && u < stampWidth && v >= 0 && v < stampHeight) {
+        ink = !!(parseInt(stampRows[v][u >> 2],16) & (1 << (3 - (u & 3))));
+        // Missing ink is filled with opaque paper, never transparent holes.
+        const hash = (x,y) => {
+          let n = Math.imul(x + seed * 31, 374761393) ^ Math.imul(y, 668265263);
+          n = Math.imul(n ^ (n >>> 13),1274126177);
+          return (n >>> 0) / 4294967296;
+        };
+        if (hash(u >> 2,v >> 2) > .91 || hash(u,v) > .96) ink = false;
+      }
+      put(along,across,ink ? base : accent);
+    }
+  }
+  return {data, width:stride, height:height+pad*2, pad};
+}
+
+// Opaque textured paper over the complete mask, with torn shoulders outside.
+function tapePixels(color, width, height, seed, maxPixels = Infinity) {
+  const pad = texturePadding(8), fullWidth = width + pad * 2, fullHeight = height + pad * 2;
+  const ratio = Math.min(1,Math.sqrt(maxPixels/(fullWidth*fullHeight)), Number.isFinite(maxPixels) ? 2048/Math.max(fullWidth,fullHeight) : 1);
+  const outputWidth = Math.max(1,Math.floor(fullWidth*ratio)), outputHeight = Math.max(1,Math.floor(fullHeight*ratio));
+  const data = new Uint8ClampedArray(outputWidth*outputHeight*4);
+  rasterTape(color,width,height,seed,{
+    left:-pad,top:-pad,columns:outputWidth,rows:outputHeight,stepX:fullWidth/outputWidth,stepY:fullHeight/outputHeight,
+  },(x,y,r,g,b)=>{
+    const i=(y*outputWidth+x)*4;
+    data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=255;
+  });
+  return {data,width:outputWidth,height:outputHeight,pad};
+}
+
+// Editing thumbnails have a fixed memory budget regardless of photo dimensions.
+export function texturePreviewPixels(color,style,width,height,seed=1,maxPixels=262144) {
+  return style === 8 ? tapePixels(color,width,height,seed,maxPixels) : texturePixels(color,style,width,height,seed);
+}
+
+// Export directly into the destination, without a second full-size tape buffer.
+export function paintTape(data, targetWidth, targetHeight, box) {
+  const pad=texturePadding(8), left=Math.max(-pad,-box.x), top=Math.max(-pad,-box.y);
+  const right=Math.min(box.w+pad,targetWidth-box.x), bottom=Math.min(box.h+pad,targetHeight-box.y);
+  rasterTape(box.color,box.w,box.h,box.textureSeed ?? box.id,{
+    left,top,columns:Math.max(0,right-left),rows:Math.max(0,bottom-top),stepX:1,stepY:1,
+  },(x,y,r,g,b)=>{
+    const i=((y+top+box.y)*targetWidth+x+left+box.x)*4;
+    data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=255;
+  });
+}
+function rasterTape(color,width,height,seed,region,put) {
+  const pad = texturePadding(8);
+  const base = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
+  const vertical = height > width, length = vertical ? height : width, breadth = vertical ? width : height;
+  const rand = random(seed * 7919 + 8 * 104729);
+  // Mix paper finishes and handling marks rather than repeating one wrinkle recipe.
+  const finishRoll = rand();
+  // Vary the amount of crumpling; every finish still has a visible wrinkle.
+  const finish = finishRoll < .2 ? 0 : finishRoll < .4 ? 1 : finishRoll < .7 ? 2 : 3;
+  const grainAmount = .045 + rand()*.045;
+  const fiberAmount = (finish === 1 ? .145 : .065) + rand()*.045;
+  const cloudAmount = .07 + rand()*.10;
+  const fiberLength = 8 + rand()*24, fiberWidth = .8 + rand()*1.8;
+  const depth = Math.max(9, Math.min(34, breadth * (.13+rand()*.16)));
+  const ends = [0,1].map(() => {
+    const count = 3+Math.floor(rand()*7), slant = (rand()-.5)*.9;
+    return Array.from({length:count+1},(_,i) => depth*Math.max(.08,Math.min(1,.2+rand()*.6+slant*(i/count-.5))));
+  });
+  const reach = (across, end) => {
+    const count=ends[end].length-1;
+    const position = Math.max(0,Math.min(breadth-1,across)) / Math.max(1,breadth-1) * count;
+    const n = Math.min(count-1,Math.floor(position)), t = position-n;
+    return ends[end][n]*(1-t)+ends[end][n+1]*t;
+  };
+  const unit = Math.max(1,Math.min(3,breadth/100));
+  const creaseCount = finish === 0 ? 1 : finish === 2 ? 5 : 2+Math.floor(rand()*2);
+  const clusterX = length*(rand()<.5 ? .1+rand()*.2 : .7+rand()*.2);
+  const clusterY = breadth*(.2+rand()*.6);
+  const creases = Array.from({length:creaseCount},(_,index) => {
+    const clustered = finish === 2, longwise = finish === 3 && index === 0;
+    return {
+      x:clustered ? clusterX+(rand()-.5)*breadth*.35 : length*(.08+rand()*.84),
+      y:clustered ? clusterY+(rand()-.5)*breadth*.3 : breadth*(.1+rand()*.8),
+      longwise,
+      span:(longwise ? length : breadth)*(.18+rand()*.48),
+      slope:(rand()-.5)*(longwise ? .25 : 1.9),
+      bend:(rand()-.5)*breadth*(clustered ? .5 : .9),
+      width:(finish === 3 ? 4+rand()*5 : 1.3+rand()*3)*unit,
+      strength:(finish === 0 ? .3 : .45)+rand()*.45,
+      polarity:rand()<.5 ? -1 : 1,
+    };
+  });
+  // Keep one definite crease on the strip, including the quieter paper finishes.
+  const primary = creases[0];
+  primary.x = Math.max(length*.18,Math.min(length*.82,primary.x));
+  primary.y = Math.max(breadth*.3,Math.min(breadth*.7,primary.y));
+  primary.span = Math.max(primary.span,(primary.longwise ? length : breadth)*.4);
+  primary.width = Math.max(primary.width,Math.min(length,breadth)*.025);
+  primary.strength = Math.max(.95,primary.strength);
+  // Broad, softly rounded buckles sit alongside the sharper handling creases.
+  for(let i=0,count=1+Math.floor(rand()*2);i<count;i++) {
+    const longwise=rand()<.3;
+    creases.push({
+      x:length*(.2+rand()*.6), y:breadth*(.25+rand()*.5), longwise,
+      span:(longwise ? length : breadth)*(.32+rand()*.4),
+      slope:(rand()-.5)*(longwise ? .18 : .8), bend:(rand()-.5)*breadth*.55,
+      width:Math.max(3*unit,Math.min(length,breadth)*(.07+rand()*.09)),
+      strength:.45+rand()*.25, polarity:rand()<.5 ? -1 : 1,
+    });
+  }
+  // A few soft handling smudges; broken, faint residue remains after wiping.
+  const smudges=Array.from({length:2+Math.floor(rand()*2)},()=>({
+    x:length*(.08+rand()*.84), y:breadth*(.08+rand()*.84),
+    rx:Math.max(8,Math.min(length*.28,breadth*(.35+rand()*.6))),
+    ry:Math.max(5,breadth*(.16+rand()*.25)), tilt:(rand()-.5)*.6,
+    amount:.12+rand()*.12,
+  }));
+  const noise = (x,y) => {
+    let n = Math.imul(x + seed * 31,374761393) ^ Math.imul(y,668265263);
+    n = Math.imul(n ^ (n >>> 13),1274126177);
+    return (n >>> 0) / 4294967296;
+  };
+  // Smooth multiscale noise supplies paper clouds and fine fibers without tiles.
+  const smoothNoise = (x,y) => {
+    const ix=Math.floor(x), iy=Math.floor(y);
+    let fx=x-ix, fy=y-iy; fx=fx*fx*(3-2*fx); fy=fy*fy*(3-2*fy);
+    return (noise(ix,iy)*(1-fx)+noise(ix+1,iy)*fx)*(1-fy)
+      +(noise(ix,iy+1)*(1-fx)+noise(ix+1,iy+1)*fx)*fy;
+  };
+  const leftEdge = Array.from({length:breadth},(_,i)=>-reach(i,0));
+  const rightEdge = Array.from({length:breadth},(_,i)=>length+reach(i,1));
+  const upperEdge = Array.from({length:length+pad*2},(_,i)=>-1-3*smoothNoise((i-pad)/(38*unit),12));
+  const lowerEdge = Array.from({length:length+pad*2},(_,i)=>breadth+1+3*smoothNoise((i-pad)/(41*unit),29));
+  // Cache the coarse noise lattice and interpolation weights for full-size export.
+  // Sampling the same field preserves the paper pattern at every preview size.
+  const noiseField = (sx,sy) => {
+    const left=Math.floor(-pad/sx), top=Math.floor(-pad/sy);
+    const columns=Math.floor((length+pad)/sx)-left+2, rows=Math.floor((breadth+pad)/sy)-top+2;
+    const grid=new Float64Array(columns*rows);
+    for(let y=0;y<rows;y++)for(let x=0;x<columns;x++)grid[y*columns+x]=noise(x+left,y+top);
+    const offsets=(size,spacing,origin,multiplier)=>{
+      const indexes=new Int32Array(size+pad*2), weights=new Float64Array(size+pad*2);
+      for(let i=0;i<indexes.length;i++) {
+        const p=(i-pad)/spacing,n=Math.floor(p),f=p-n;
+        indexes[i]=(n-origin)*multiplier;weights[i]=f*f*(3-2*f);
+      }
+      return {indexes,weights};
+    };
+    const xs=offsets(length,sx,left,1), ys=offsets(breadth,sy,top,columns);
+    return (x,y)=>{
+      const xi=x+pad,yi=y+pad,i=xs.indexes[xi]+ys.indexes[yi],fx=xs.weights[xi],fy=ys.weights[yi];
+      return (grid[i]*(1-fx)+grid[i+1]*fx)*(1-fy)
+        +(grid[i+columns]*(1-fx)+grid[i+columns+1]*fx)*fy;
+    };
+  };
+  const fiberField=noiseField(fiberLength*unit,fiberWidth*unit);
+  const cloudField=noiseField(32*unit,26*unit), fineCloudField=noiseField(8*unit,7*unit);
+  const shade = (c,light) => light >= 0 ? c+(255-c)*light : c*(1+light);
+  // Shared smooth profiles avoid exponential work for every wrinkle pixel.
+  const foldProfile=Float64Array.from({length:513},(_,i)=>{
+    const d=i/32-8;
+    return .32*Math.exp(-((d+.8)**2)*1.6)-.23*Math.exp(-((d-.65)**2)*1.5);
+  });
+  const preparedCreases=creases.map(crease=>{
+    const size=(crease.longwise ? length : breadth)+pad*2;
+    const paths=new Float64Array(size), tapers=new Float64Array(size);
+    for(let i=0;i<size;i++) {
+      const coordinate=i-pad;
+      const travel=coordinate-(crease.longwise ? crease.x : crease.y), t=travel/crease.span;
+      paths[i]=(crease.longwise ? crease.y : crease.x)+crease.slope*travel+crease.bend*t*t;
+      tapers[i]=Math.exp(-t*t*2.8)*crease.strength;
+    }
+    return {...crease,paths,tapers};
+  });
+  const feathering=Array.from({length:breadth+pad*2},(_,i)=>(smoothNoise((i-pad)/(1.7*unit),53)-.5)*1.8);
+  for (let py=0;py<region.rows;py++) for(let px=0;px<region.columns;px++) {
+    const x=Math.floor(region.left+(px+.5)*region.stepX), y=Math.floor(region.top+(py+.5)*region.stepY);
+    const along = vertical ? y : x, across = vertical ? x : y;
+    const edgeIndex = Math.max(0,Math.min(breadth-1,across));
+    const feather = feathering[across+pad];
+    const left = Math.min(-.5,leftEdge[edgeIndex]+feather), right = Math.max(length+.5,rightEdge[edgeIndex]+feather);
+    const upper = upperEdge[along+pad], lower = lowerEdge[along+pad];
+    if (across >= upper && across < lower && along >= left && along < right) {
+      const grain = (noise(x,y)-.5)*grainAmount;
+      const fiber = fiberField(along,across), cloud = cloudField(along,across), fineCloud = fineCloudField(along,across);
+      const fibers = (fiber-.5)*fiberAmount;
+      const clouds = (cloud-.5)*cloudAmount+(fineCloud-.5)*.075;
+      let folds = 0;
+      for (const crease of preparedCreases) {
+        const coordinate=(crease.longwise ? along : across)+pad;
+        const distance=((crease.longwise ? across : along)-crease.paths[coordinate])/crease.width*crease.polarity;
+        if (Math.abs(distance)>=8) continue;
+        const taper=crease.tapers[coordinate], position=(distance+8)*32;
+        const n=Math.floor(position), blend=position-n;
+        // Paired surface light and shade describe a crumple, with no cast shadow.
+        folds += taper*(foldProfile[n]*(1-blend)+foldProfile[n+1]*blend);
+      }
+      const top = Math.exp(-(across-upper)/1.5)*.08;
+      const torn = Math.min(along-left,right-1-along) < 1.4 ? .09 : 0;
+      const light = Math.max(-.35,Math.min(.48,.055+grain+fibers+clouds+folds+top+torn));
+      let residue=0;
+      for(const smudge of smudges) {
+        const dx=along-smudge.x, u=dx/smudge.rx, v=(across-smudge.y-dx*smudge.tilt)/smudge.ry;
+        const distance=u*u+v*v;
+        if(distance>=4)continue;
+        const fade=1-distance/4;
+        residue+=smudge.amount*fade*fade*fade;
+      }
+      // Fibrous breaks suggest wiped-away grime, rather than opaque dirt spots.
+      const grime=Math.min(.14,residue*(.15+.85*fiber*fiber)*(.3+.7*fineCloud));
+      put(px,py,
+        Math.round(shade(base[0],light)*(1-grime)+88*grime),
+        Math.round(shade(base[1],light)*(1-grime)+72*grime),
+        Math.round(shade(base[2],light)*(1-grime)+49*grime));
+
+    }
+  }
 }

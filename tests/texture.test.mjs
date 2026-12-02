@@ -147,3 +147,120 @@ test('edge-only rasterization preserves the exact decorative strokes outside the
     }
   }
 });
+
+test('pixel mosaic uses only chosen ink and a neutral accent, is opaque and survives history', () => {
+  const width=80,height=40;
+  const source={width,height,data:new Uint8ClampedArray(width*height*4)};
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)source.data.set(x<40?[240,240,240,255]:[32,64,96,255],(y*width+x)*4);
+  const project=new Project(source);
+  project.addBox({x:0,y:0,w:width,h:height,color:'#ff0000',texture:7});
+  const pixels=flatten(project.frame).data, colors=new Set();
+  for(let i=0;i<pixels.length;i+=4){assert.equal(pixels[i+3],255);colors.add(Array.from(pixels.slice(i,i+3)).join(','));}
+  assert.deepEqual(colors,new Set(['255,0,0','224,226,230']));
+  // The pattern is independent of all covered pixels.
+  for(const half of [0,40]) {
+    const seen=new Set();
+    for(let y=0;y<height;y++)for(let x=half;x<half+40;x++)seen.add(Array.from(pixels.slice((y*width+x)*4,(y*width+x)*4+3)).join(','));
+    assert.deepEqual(seen,colors);
+  }
+  const other=new Project({...source,data:new Uint8ClampedArray(source.data.length).fill(255)});
+  other.addBox({x:0,y:0,w:width,h:height,color:"#ff0000",texture:7});
+  assert.deepEqual(flatten(other.frame).data,pixels);
+  project.undo();project.redo();
+  assert.deepEqual(flatten(project.frame).data,pixels);
+  assert.deepEqual(flatten(new Project(source,project.serialize().edits).frame).data,pixels);
+});
+
+test('pixel accents contrast with both dark and light primary colors', async () => {
+  const {pixelSecondary,texturePixels}=await import('../web/editor/texture.mjs');
+  for(const [color,accent] of [['#000000',[224,226,230]],['#ffffff',[48,52,58]],['#ffff00',[48,52,58]]]) {
+    assert.deepEqual(pixelSecondary(color),accent);
+    const image=texturePixels(color,7,80,40,1);
+    const colors=new Set();
+    for(let i=0;i<image.data.length;i+=4)colors.add([...image.data.slice(i,i+3)].join(','));
+    assert.equal(colors.size,2);assert(colors.has(accent.join(',')));
+  }
+});
+
+test('tape and censored cover the entire selection independently of source and survive serialization', async () => {
+  const {texturePixels} = await import('../web/editor/texture.mjs');
+  for (const style of [8,9]) for (const [w,h] of [[1,1],[120,32],[32,120],[100,80]]) {
+    const pixels = texturePixels('#102030',style,w,h,7);
+    for (let y=0;y<h;y++) for(let x=0;x<w;x++)
+      assert.equal(pixels.data[((y+pixels.pad)*pixels.width+x+pixels.pad)*4+3],255);
+    assert.deepEqual(pixels,texturePixels('#102030',style,w,h,7));
+    const source = value => ({width:w,height:h,data:new Uint8ClampedArray(w*h*4).fill(value)});
+    const a = new Project(source(17)), b = new Project(source(240));
+    for (const project of [a,b]) project.addBox({x:0,y:0,w,h,color:'#102030',texture:style});
+    assert.deepEqual(flatten(a.frame).data,flatten(b.frame).data);
+    const saved = a.serialize();
+    const restored = new Project(source(17),saved.edits,saved.redo);
+    assert.deepEqual(flatten(a.frame).data,flatten(restored.frame).data);
+
+  }
+});
+
+test('tape has opaque torn shoulders, pronounced surface variation without shadow', async () => {
+  const {texturePixels} = await import('../web/editor/texture.mjs');
+  for (const [w,h] of [[240,100],[100,240]]) {
+    const image=texturePixels('#cc9922',8,w,h,7), {data,width,pad}=image;
+    let opaqueOutside=0, shadow=0;
+    const surface=new Set();
+    for(let y=-pad;y<h+pad;y++) for(let x=-pad;x<w+pad;x++) {
+      const i=((y+pad)*width+x+pad)*4, alpha=data[i+3];
+      if(x>=0&&x<w&&y>=0&&y<h) {
+        assert.equal(alpha,255);
+        surface.add(data.slice(i,i+3).join(','));
+      } else {
+        if(alpha===255)opaqueOutside++;
+        if(alpha>0&&alpha<255)shadow++;
+      }
+    }
+    assert(opaqueOutside>500,'pronounced opaque tears extend beyond the selection');
+    assert.equal(shadow,0,'no shadow or translucent pixels surround the tape');
+    assert(surface.size>30,'paper surface has pronounced color variation');
+    assert.notDeepEqual(data,texturePixels('#cc9922',8,w,h,8).data);
+  }
+});
+
+test('random tape seeds persist through edits, history and reopening', () => {
+  const source={width:120,height:60,data:new Uint8ClampedArray(120*60*4)};
+  const a=new Project(source), b=new Project(source);
+  const box={x:10,y:10,w:90,h:40,color:'#cc9922',texture:8};
+  a.addBox({...box,textureSeed:912341});
+  b.addBox({...box,textureSeed:598321});
+  assert.notDeepEqual(flatten(a.frame).data,flatten(b.frame).data);
+  const original=flatten(a.frame).data;
+  a.updateBox({...a.frame.boxes[0],x:11});
+  assert.equal(a.frame.boxes[0].textureSeed,912341);
+  a.undo();assert.deepEqual(flatten(a.frame).data,original);
+  a.redo();assert.equal(a.frame.boxes[0].textureSeed,912341);
+  const saved=a.serialize(), reopened=new Project(source,saved.edits,saved.redo);
+  assert.equal(reopened.frame.boxes[0].textureSeed,912341);
+  assert.deepEqual(flatten(reopened.frame).data,flatten(a.frame).data);
+  const invalid=saved.edits.map(op=>op.slice());invalid[0][8]=-1;
+  assert.throws(()=>new Project(source,invalid),/texture seed/);
+});
+
+test('large tape previews have a bounded buffer and exports match the full raster when clipped or overlapping', async () => {
+  const {texturePixels,texturePreviewPixels} = await import('../web/editor/texture.mjs');
+  for(const [w,h] of [[6000,4000],[4000,6000],[32768,120]]) {
+    const preview=texturePreviewPixels('#dbc594',8,w,h,912341);
+    assert(preview.data.byteLength<=1048576);
+    assert(Math.max(preview.width,preview.height)<=2048);
+  }
+  const w=170,h=130, source={width:w,height:h,data:new Uint8ClampedArray(w*h*4).fill(13)};
+  const project=new Project(source), expected=new Uint8ClampedArray(source.data);
+  for(const box of [
+    {x:0,y:2,w:150,h:30,color:'#dbc594',texture:8,textureSeed:39},
+    {x:100,y:0,w:40,h:120,color:'#102030',texture:8,textureSeed:91},
+  ]) {
+    project.addBox(box);
+    const p=texturePixels(box.color,8,box.w,box.h,box.textureSeed);
+    for(let y=0;y<p.height;y++)for(let x=0;x<p.width;x++) {
+      const dx=box.x+x-p.pad,dy=box.y+y-p.pad,from=(y*p.width+x)*4;
+      if(dx>=0&&dy>=0&&dx<w&&dy<h&&p.data[from+3])expected.set(p.data.subarray(from,from+4),(dy*w+dx)*4);
+    }
+  }
+  assert.deepEqual(flatten(project.frame).data,expected);
+});

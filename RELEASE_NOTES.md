@@ -1,5 +1,10 @@
 # What’s new
 
+## December 2, 2026
+<!-- release-id: 2026-12-02-01 -->
+
+- Cover sensitive details with Marker or Tape, featuring varied strokes, torn edges, and realistic paper textures.
+
 ## December 1, 2026
 <!-- release-id: 2026-12-01-01 -->
 

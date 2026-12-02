@@ -1,5 +1,5 @@
 import { drawCutSeam } from "./cut-seam.mjs";
-import { texturePixels } from "./texture.mjs";
+import { texturePixels, paintTape } from "./texture.mjs";
 import { resizeFrame } from "./resize.mjs";
 // Shared by the website and the bundled Android editor. No platform or DOM APIs.
 export const PROJECT_VERSION = 1;
@@ -101,7 +101,7 @@ export function replay(source, edits) {
       horizontal.length = 0;
       vertical.length = 0;
     } else if (type === 3 || type === 4) {
-      if (op.length !== 5 && op.length !== 7 && op.length !== 8)
+      if (op.length !== 5 && op.length !== 7 && op.length !== 8 && op.length !== 9)
         throw new Error("Invalid redaction");
       const box = {
         x: op[0],
@@ -121,9 +121,13 @@ export function replay(source, edits) {
         box.id < 1
       )
         throw new Error("Redaction outside image");
-      if (op.length === 8) {
-        if (op[7] < 1 || op[7] > 6) throw new Error("Invalid texture");
+      if (op.length >= 8) {
+        if (op[7] < 1 || op[7] > 9) throw new Error("Invalid texture");
         box.texture = op[7];
+        if (op.length === 9) {
+          if (!Number.isInteger(op[8]) || op[8] < 1 || op[8] > 2147483647) throw new Error("Invalid texture seed");
+          box.textureSeed = op[8];
+        }
       }
       const existing = boxes.findIndex((item) => item.id === box.id);
       if (type === 4) {
@@ -210,8 +214,12 @@ export function replay(source, edits) {
 export function flatten(frame) {
   const data = new Uint8ClampedArray(frame.data);
   for (const box of frame.boxes) {
+    if (box.texture === 8) {
+      paintTape(data,frame.width,frame.height,box);
+      continue;
+    }
     if (box.texture) {
-      const pixels = texturePixels(box.color, box.texture, box.w, box.h, box.id);
+      const pixels = texturePixels(box.color, box.texture, box.w, box.h, box.textureSeed ?? box.id);
       for (let y = 0; y < pixels.height; y++) for (let x = 0; x < pixels.width; x++) {
         const dx = box.x + x - pixels.pad, dy = box.y + y - pixels.pad;
         if (dx < 0 || dy < 0 || dx >= frame.width || dy >= frame.height) continue;
@@ -330,14 +338,14 @@ export class Project {
     const id = this.nextBoxId;
     this.#commit([
       box.x, box.x + box.w, 3, box.y, box.y + box.h,
-      opaqueColor(box.color), id, ...(box.texture ? [box.texture] : []),
+      opaqueColor(box.color), id, ...(box.texture ? [box.texture, ...(box.textureSeed ? [box.textureSeed] : [])] : []),
     ]);
     return id;
   }
   updateBox(box) {
     this.#commit([
       box.x, box.x + box.w, 4, box.y, box.y + box.h,
-      opaqueColor(box.color), box.id, ...(box.texture ? [box.texture] : []),
+      opaqueColor(box.color), box.id, ...(box.texture ? [box.texture, ...(box.textureSeed ? [box.textureSeed] : [])] : []),
     ]);
   }
   deleteBox(id) {
