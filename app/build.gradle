@@ -6,8 +6,8 @@ android {
         applicationId 'com.snip'
         minSdk 26
         targetSdk 35
-        versionCode 57
-        versionName '1.8.43'
+        versionCode 58
+        versionName '1.8.44'
         testInstrumentationRunner 'com.snip.EndToEndTest'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

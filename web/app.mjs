@@ -1724,6 +1724,13 @@ appMenu.addEventListener("click", event => {
 for (const id of ["settingsPanel", "exportSheet"]) {
   $(`#${id}`).addEventListener("close", () => $("#menuOpen").focus());
 }
+if (platform.watchAppUpdate) {
+  const appUpdate = $("#appUpdateOpen");
+  platform.watchAppUpdate(available => { appUpdate.hidden = !available; });
+  appUpdate.onclick = () => {
+    platform.openAppUpdate().catch(error => toast(error.message));
+  };
+}
 const releaseNotesReady = setupReleaseNotes(document, platform, showSheet);
 $("#aboutOpen").onclick = () => showSheet($("#about"));
 $("#aboutClose").onclick = () => $("#about").close();

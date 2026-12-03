@@ -5,6 +5,8 @@ export function androidPlatform() {
     sequence = 0;
   const requests = new Map();
   const pendingImports = [];
+  let updateAvailable = false;
+  let updateListener;
   let importsStarted = false;
   function deliverImport(descriptor) {
     window.dispatchEvent(new CustomEvent("snap-import", { detail: descriptor }));
@@ -28,6 +30,11 @@ export function androidPlatform() {
         if (result.event === "import") {
           if (importsStarted) deliverImport(result.payload);
           else pendingImports.push(result.payload);
+          return;
+        }
+        if (result.event === "appUpdate") {
+          updateAvailable = result.payload.available;
+          updateListener?.(updateAvailable);
           return;
         }
         const request = requests.get(result.id);
@@ -59,6 +66,11 @@ export function androidPlatform() {
   }
   return {
     native: true,
+    watchAppUpdate(listener) {
+      updateListener = listener;
+      listener(updateAvailable);
+    },
+    async openAppUpdate() { await call("openAppUpdate"); },
     async haptic(kind = "confirm") { await call("haptic", { kind }); },
     startImports() {
       importsStarted = true;

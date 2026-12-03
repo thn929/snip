@@ -1,5 +1,10 @@
 # What’s new
 
+## December 3, 2026
+<!-- release-id: 2026-12-03-01 -->
+
+- The Snip Android app now checks for updates automatically and shows Update available in the menu when an update is ready to download. (The website updates automatically when you open or reload it.)
+
 ## December 2, 2026
 <!-- release-id: 2026-12-02-01 -->
 

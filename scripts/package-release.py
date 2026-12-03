@@ -30,7 +30,8 @@ output = root / 'output'
 output.mkdir(exist_ok=True)
 aligned = output / 'snip-aligned.apk'
 metadata = json.loads((root / 'app/build/outputs/apk/release/output-metadata.json').read_text())
-version = metadata['elements'][0]['versionName']
+artifact = metadata['elements'][0]
+version = artifact['versionName']
 final = output / f'snip-{version}.apk'
 subprocess.run([str(build_tools / 'zipalign'), '-f', '-p', '4',
                 str(root / 'app/build/outputs/apk/release/app-release-unsigned.apk'), str(aligned)], check=True)
@@ -44,6 +45,8 @@ release_dir = root / 'release-assets'
 shutil.copy2(final, release_dir / final.name)
 (release_dir / 'release.json').write_text(json.dumps({
     'filename': final.name,
+    'versionCode': artifact['versionCode'],
+    'versionName': version,
     'sha256': hashlib.sha256(final.read_bytes()).hexdigest(),
 }, indent=2) + '\n')
 downloads = root / 'web/downloads'

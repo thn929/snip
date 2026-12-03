@@ -15,7 +15,11 @@ test('sample URL matches its content fingerprint and all packaged references', a
     assert.ok((await readFile(path, 'utf8')).includes(`assets/${asset}`), path);
   const headers = await readFile('deploy/_headers', 'utf8');
   // Cloudflare joins overlapping header rules; avoid conflicting max-age values.
-  assert.equal((headers.match(/Cache-Control:/g) || []).length, 1);
+  const cacheRules = headers.split(/\n\n+/).filter(rule => rule.includes('Cache-Control:'));
+  assert.deepEqual(cacheRules.map(rule => rule.split('\n')[0]), [
+    '/downloads/android-update.json',
+    `/assets/${asset}`,
+  ]);
   assert.ok(headers.includes(`/assets/${asset}\n  Cache-Control: public, max-age=31536000, immutable`));
 });
 

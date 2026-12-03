@@ -1,6 +1,13 @@
 // Generated from RELEASE_NOTES.md. Do not edit directly.
 export const releaseNotes = [
   {
+    "date": "December 3, 2026",
+    "id": "2026-12-03-01",
+    "changes": [
+      "The Snip Android app now checks for updates automatically and shows Update available in the menu when an update is ready to download. (The website updates automatically when you open or reload it.)"
+    ]
+  },
+  {
     "date": "December 2, 2026",
     "id": "2026-12-02-01",
     "changes": [

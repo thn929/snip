@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Bundled shared editor. Native code only supplies Android files and storage. */
+/** Android shell for the bundled shared editor. */
 public class MainActivity extends Activity {
     static final String ORIGIN="https://appassets.androidplatform.net";
     static final String HOME=ORIGIN+"/assets/editor/index.html";
@@ -36,6 +36,9 @@ public class MainActivity extends Activity {
     final Map<String,ExportFile> exports=new HashMap<>();
     volatile boolean destroyed;
     Uri incoming;
+    private Uri appUpdate;
+    private long nextUpdateCheck;
+    private boolean checkingForUpdate;
     long pickerId=-1,createId=-1;
     File createFile;
     boolean createProject;
@@ -81,6 +84,43 @@ public class MainActivity extends Activity {
         });
         web.loadUrl(HOME);
     }
+    @Override protected void onResume() {
+        super.onResume();
+        long now = SystemClock.elapsedRealtime();
+        if (checkingForUpdate || now < nextUpdateCheck) return;
+        checkingForUpdate = true;
+        new Thread(() -> {
+            try {
+                android.content.pm.PackageInfo installed = getPackageManager().getPackageInfo(getPackageName(), 0);
+                long installedVersion = Build.VERSION.SDK_INT >= 28 ? installed.getLongVersionCode() : installed.versionCode;
+                Uri available = AppUpdate.check(installedVersion);
+                runOnUiThread(() -> finishUpdateCheck(available, true));
+            } catch (Exception error) {
+                runOnUiThread(() -> finishUpdateCheck(null, false));
+            }
+        }, "snip-update-check").start();
+    }
+
+    private void finishUpdateCheck(Uri available, boolean success) {
+        if (destroyed) return;
+        checkingForUpdate = false;
+        nextUpdateCheck = SystemClock.elapsedRealtime() + TimeUnit.MINUTES.toMillis(success ? 60 : 5);
+        if (success) {
+            appUpdate = available;
+            sendAppUpdate();
+        }
+    }
+
+    private void sendAppUpdate() {
+        if (port == null) return;
+        try {
+            JSONObject message = json("event", "appUpdate").put("payload", json("available", appUpdate != null));
+            port.postMessage(new WebMessage(message.toString()));
+        } catch (JSONException | IllegalStateException ignored) {
+            // A reconnect will send the current status.
+        }
+    }
+
     int startupCanvas(boolean dark){
         try(InputStream input=getAssets().open("editor/theme-palettes.json")){
             JSONObject themes=new JSONObject(readText(input));String palette=getPreferences(0).getString("palette","wasabi");
@@ -116,6 +156,7 @@ public class MainActivity extends Activity {
             try{String text=message.getData();if(text==null||text.length()>2200000)throw new IllegalArgumentException("Invalid request");JSONObject request=new JSONObject(text);long id=request.getLong("id");String op=request.getString("op");JSONObject payload=request.optJSONObject("payload");if(payload==null)payload=new JSONObject();dispatch(id,op,payload);}catch(Exception error){android.util.Log.w("Snip","Rejected invalid editor request");}
         }});
         web.postWebMessage(new WebMessage("snip-native-v1",new WebMessagePort[]{channel[1]}),Uri.parse(ORIGIN));
+        sendAppUpdate();
     }
     interface Work{JSONObject run()throws Exception;}
     void work(long id,Work action){worker.execute(()->{try{reply(id,action.run(),null);}catch(Exception|OutOfMemoryError error){reply(id,null,error instanceof OutOfMemoryError?"This image is too large for available memory. Try a smaller image.":error.getMessage()==null?"Could not complete this operation.":error.getMessage());}});}
@@ -123,6 +164,18 @@ public class MainActivity extends Activity {
     static JSONObject json(String key,Object value)throws JSONException{return new JSONObject().put(key,value);}
     void dispatch(long id,String op,JSONObject payload)throws Exception{
         switch(op){
+            case "openAppUpdate":
+                if (appUpdate == null) {
+                    reply(id, null, "No update is available.");
+                    break;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, appUpdate).addCategory(Intent.CATEGORY_BROWSABLE));
+                    reply(id, new JSONObject(), null);
+                } catch (ActivityNotFoundException error) {
+                    reply(id, null, "No browser available to download the update.");
+                }
+                break;
             case "haptic":
                 web.performHapticFeedback("tick".equals(payload.optString("kind"))
                     ? android.view.HapticFeedbackConstants.CLOCK_TICK

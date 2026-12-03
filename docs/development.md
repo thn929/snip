@@ -66,6 +66,10 @@ The site build includes the existing signed APK from `release-assets/` and verif
 its checksum. Deploying the website does not build Android. A Git push alone does
 not deploy the website.
 
+The site build generates `/downloads/android-update.json` from the archived
+release manifest. Android checks it when the app comes to the foreground and
+offers the versioned download when the published version code is newer.
+
 Build, sign, or distribute a new Android release only when explicitly requested.
 For an authorized release, bump `versionCode` and `versionName` in `app/build.gradle`,
 then run with the JDK and SDK configured:

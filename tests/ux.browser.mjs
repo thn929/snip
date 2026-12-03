@@ -204,7 +204,8 @@ test('hamburger menu exposes sibling actions and closes for settings', async t =
   const page = await editor(t);
   assert.equal(await page.locator('#open').isVisible(), false);
   await page.locator('#menuOpen').tap();
-  assert.equal(await page.locator('#mainMenu > button').count(), 6);
+  assert.equal(await page.locator('#mainMenu > button:visible').count(), 6);
+  assert.equal(await page.locator('#appUpdateOpen').isVisible(), false);
   assert.equal(await page.locator('#export').isDisabled(), true);
   assert.equal(await page.locator('#aboutOpen svg').count(), 1);
   await page.locator('#settingsOpen').tap();
@@ -714,4 +715,41 @@ test('marker and tape resize as plain rectangles through orientation changes, th
     }
     assert.equal(await page.evaluate(()=>Snip.state().edits.at(-1)[7]),texture);
   }
+});
+
+test('Android menu reflects update availability and delegates the download to Android', async t => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  t.after(() => context.close());
+  await context.route('https://appassets.androidplatform.net/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    const response = await route.fetch({ url: origin + pathname });
+    await route.fulfill({ response });
+  });
+  const page = await context.newPage();
+  await page.goto('https://appassets.androidplatform.net/');
+  await page.waitForFunction(() => window.Snip);
+  await page.evaluate(() => {
+    const channel = new MessageChannel();
+    window.updateBridge = channel.port1;
+    window.updateRequests = [];
+    channel.port1.onmessage = ({ data }) => {
+      const { id, op } = JSON.parse(data);
+      window.updateRequests.push(op);
+      channel.port1.postMessage(JSON.stringify({ id, payload: { seen: op === 'getAboutSeen' } }));
+    };
+    window.postMessage('snip-native-v1', location.origin, [channel.port2]);
+    return Snip.ready;
+  });
+  await page.locator('#menuOpen').tap();
+  const update = page.getByRole('button', { name: 'Update available', includeHidden: true });
+  assert.equal(await update.isVisible(), false);
+  const sendAvailability = available => page.evaluate(available => {
+    window.updateBridge.postMessage(JSON.stringify({ event: 'appUpdate', payload: { available } }));
+  }, available);
+  await sendAvailability(true);
+  await update.tap();
+  await page.waitForFunction(() => window.updateRequests.includes('openAppUpdate'));
+  await page.locator('#menuOpen').tap();
+  await sendAvailability(false);
+  await update.waitFor({ state: 'hidden' });
 });
