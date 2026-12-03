@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { reusablePng } from '../web/editor/png-source.mjs';
 
-const png = await readFile('web/assets/sample-feed.25afb6cd3091.png');
+const png = await readFile('web/assets/sample-feed.71105ee7f1ef.png');
 test('static PNG bytes are reused regardless of MIME label', async () => {
   const original = new Blob([png], { type: 'image/png' });
   assert.equal(await reusablePng(original), original);

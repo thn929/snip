@@ -25,7 +25,7 @@ export function browserPlatform() {
     native: false,
     async sample() {
       // Read the cacheable bundled PNG once and use it for both decoding and saving.
-      const response = await fetch(new URL("../assets/sample-feed.25afb6cd3091.png", import.meta.url));
+      const response = await fetch(new URL("../assets/sample-feed.71105ee7f1ef.png", import.meta.url));
       if (!response.ok) throw new Error("Could not load the sample image. Please try again.");
       return { blob: await response.blob(), name: "Sample feed" };
     },
