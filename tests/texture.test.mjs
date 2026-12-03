@@ -200,7 +200,7 @@ test('tape and censored cover the entire selection independently of source and s
   }
 });
 
-test('tape has opaque torn shoulders, pronounced surface variation without shadow', async () => {
+test('tape has opaque torn shoulders, pronounced surface variation and antialiased edges without shadow', async () => {
   const {texturePixels} = await import('../web/editor/texture.mjs');
   for (const [w,h] of [[240,100],[100,240]]) {
     const image=texturePixels('#cc9922',8,w,h,7), {data,width,pad}=image;
@@ -213,11 +213,19 @@ test('tape has opaque torn shoulders, pronounced surface variation without shado
         surface.add(data.slice(i,i+3).join(','));
       } else {
         if(alpha===255)opaqueOutside++;
-        if(alpha>0&&alpha<255)shadow++;
+        if(alpha>0&&alpha<255) {
+          shadow++;
+          let nearOpaque=false;
+          for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++) {
+            const nx=x+pad+dx,ny=y+pad+dy;
+            if(nx>=0&&ny>=0&&nx<image.width&&ny<image.height&&data[(ny*width+nx)*4+3]===255)nearOpaque=true;
+          }
+          assert(nearOpaque,'partial coverage stays at the contour, with no distant shadow');
+        }
       }
     }
     assert(opaqueOutside>500,'pronounced opaque tears extend beyond the selection');
-    assert.equal(shadow,0,'no shadow or translucent pixels surround the tape');
+    assert(shadow>0,'a thin antialiased band smooths the outer contour');
     assert(surface.size>30,'paper surface has pronounced color variation');
     assert.notDeepEqual(data,texturePixels('#cc9922',8,w,h,8).data);
   }
@@ -259,7 +267,11 @@ test('large tape previews have a bounded buffer and exports match the full raste
     const p=texturePixels(box.color,8,box.w,box.h,box.textureSeed);
     for(let y=0;y<p.height;y++)for(let x=0;x<p.width;x++) {
       const dx=box.x+x-p.pad,dy=box.y+y-p.pad,from=(y*p.width+x)*4;
-      if(dx>=0&&dy>=0&&dx<w&&dy<h&&p.data[from+3])expected.set(p.data.subarray(from,from+4),(dy*w+dx)*4);
+      if(dx<0||dy<0||dx>=w||dy>=h||!p.data[from+3])continue;
+      const to=(dy*w+dx)*4,a=p.data[from+3]/255,destinationAlpha=expected[to+3]/255;
+      const combinedAlpha=a+destinationAlpha*(1-a);
+      for(let c=0;c<3;c++) expected[to+c]=Math.round((p.data[from+c]*a+expected[to+c]*destinationAlpha*(1-a))/combinedAlpha);
+      expected[to+3]=Math.round(combinedAlpha*255);
     }
   }
   assert.deepEqual(flatten(project.frame).data,expected);

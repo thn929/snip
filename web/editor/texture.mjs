@@ -320,9 +320,9 @@ function tapePixels(color, width, height, seed, maxPixels = Infinity) {
   const data = new Uint8ClampedArray(outputWidth*outputHeight*4);
   rasterTape(color,width,height,seed,{
     left:-pad,top:-pad,columns:outputWidth,rows:outputHeight,stepX:fullWidth/outputWidth,stepY:fullHeight/outputHeight,
-  },(x,y,r,g,b)=>{
+  },(x,y,r,g,b,alpha)=>{
     const i=(y*outputWidth+x)*4;
-    data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=255;
+    data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=alpha;
   });
   return {data,width:outputWidth,height:outputHeight,pad};
 }
@@ -338,9 +338,18 @@ export function paintTape(data, targetWidth, targetHeight, box) {
   const right=Math.min(box.w+pad,targetWidth-box.x), bottom=Math.min(box.h+pad,targetHeight-box.y);
   rasterTape(box.color,box.w,box.h,box.textureSeed ?? box.id,{
     left,top,columns:Math.max(0,right-left),rows:Math.max(0,bottom-top),stepX:1,stepY:1,
-  },(x,y,r,g,b)=>{
+  },(x,y,r,g,b,alpha)=>{
     const i=((y+top+box.y)*targetWidth+x+left+box.x)*4;
-    data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=255;
+    if(alpha===255) {
+      data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=255;
+    } else {
+      const a=alpha/255, destinationAlpha=data[i+3]/255;
+      const combinedAlpha=a+destinationAlpha*(1-a);
+      data[i]=Math.round((r*a+data[i]*destinationAlpha*(1-a))/combinedAlpha);
+      data[i+1]=Math.round((g*a+data[i+1]*destinationAlpha*(1-a))/combinedAlpha);
+      data[i+2]=Math.round((b*a+data[i+2]*destinationAlpha*(1-a))/combinedAlpha);
+      data[i+3]=Math.round(combinedAlpha*255);
+    }
   });
 }
 function rasterTape(color,width,height,seed,region,put) {
@@ -467,15 +476,43 @@ function rasterTape(color,width,height,seed,region,put) {
     }
     return {...crease,paths,tapers};
   });
-  const feathering=Array.from({length:breadth+pad*2},(_,i)=>(smoothNoise((i-pad)/(1.7*unit),53)-.5)*1.8);
+  const leftBoundary=new Float64Array(breadth+pad*2), rightBoundary=new Float64Array(breadth+pad*2);
+  for(let i=0;i<leftBoundary.length;i++) {
+    const across=i-pad, edgeIndex=Math.max(0,Math.min(breadth-1,across));
+    const feather=(smoothNoise(across/(1.7*unit),53)-.5)*1.8;
+    leftBoundary[i]=Math.min(-.5,leftEdge[edgeIndex]+feather);
+    rightBoundary[i]=Math.max(length+.5,rightEdge[edgeIndex]+feather);
+  }
+  // Integrate a thin contour band at the output pixel's footprint, including
+  // reduced-size previews. The selected rectangle itself always stays opaque.
+  const edgeCoverage=(values,position,coordinate,normalStep,tangentStep,sign)=>{
+    const n=Math.max(0,Math.min(values.length-2,Math.floor(position)));
+    const f=Math.max(0,Math.min(1,position-n)), slope=values[n+1]-values[n];
+    const boundary=values[n]+slope*f;
+    return Math.max(0,Math.min(1,.5+sign*(coordinate-boundary)/Math.hypot(normalStep,slope*tangentStep)));
+  };
   for (let py=0;py<region.rows;py++) for(let px=0;px<region.columns;px++) {
-    const x=Math.floor(region.left+(px+.5)*region.stepX), y=Math.floor(region.top+(py+.5)*region.stepY);
+    const cx=region.left+(px+.5)*region.stepX, cy=region.top+(py+.5)*region.stepY;
+    const x=Math.floor(cx), y=Math.floor(cy);
     const along = vertical ? y : x, across = vertical ? x : y;
-    const edgeIndex = Math.max(0,Math.min(breadth-1,across));
-    const feather = feathering[across+pad];
-    const left = Math.min(-.5,leftEdge[edgeIndex]+feather), right = Math.max(length+.5,rightEdge[edgeIndex]+feather);
+    const left=leftBoundary[across+pad], right=rightBoundary[across+pad];
     const upper = upperEdge[along+pad], lower = lowerEdge[along+pad];
-    if (across >= upper && across < lower && along >= left && along < right) {
+    const x0=cx-region.stepX/2, x1=cx+region.stepX/2, y0=cy-region.stepY/2, y1=cy+region.stepY/2;
+    let coverage=1;
+    if(!(x0>=0 && x1<=width && y0>=0 && y1<=height)) {
+      const a=vertical ? cy : cx, c=vertical ? cx : cy;
+      const aStep=vertical ? region.stepY : region.stepX, cStep=vertical ? region.stepX : region.stepY;
+      coverage=Math.min(
+        edgeCoverage(leftBoundary,c+pad,a,aStep,cStep,1),
+        edgeCoverage(rightBoundary,c+pad,a,aStep,cStep,-1),
+        edgeCoverage(upperEdge,a+pad,c,cStep,aStep,1),
+        edgeCoverage(lowerEdge,a+pad,c,cStep,aStep,-1));
+      const coreCoverage=Math.max(0,Math.min(width,x1)-Math.max(0,x0))/region.stepX
+        *Math.max(0,Math.min(height,y1)-Math.max(0,y0))/region.stepY;
+      coverage=Math.max(coverage,coreCoverage);
+    }
+    const alpha=Math.round(255*coverage);
+    if (alpha) {
       const grain = (noise(x,y)-.5)*grainAmount;
       const fiber = fiberField(along,across), cloud = cloudField(along,across), fineCloud = fineCloudField(along,across);
       const fibers = (fiber-.5)*fiberAmount;
@@ -506,7 +543,7 @@ function rasterTape(color,width,height,seed,region,put) {
       put(px,py,
         Math.round(shade(base[0],light)*(1-grime)+88*grime),
         Math.round(shade(base[1],light)*(1-grime)+72*grime),
-        Math.round(shade(base[2],light)*(1-grime)+49*grime));
+        Math.round(shade(base[2],light)*(1-grime)+49*grime),alpha);
 
     }
   }
