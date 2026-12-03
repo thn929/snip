@@ -39,8 +39,9 @@ The website processes images on your device and saves the current session in
 browser storage. There are no accounts, analytics, or image uploads. Browser
 storage can be cleared or evicted, so export anything you want to keep.
 
-The Android app bundles the editor and works offline, without Internet or storage
-permissions. Images and sessions stay in private app storage. Export uses the
+The Android app bundles the editor, works offline, and doesn’t ask for storage
+permission. When online, it checks for updates without sending images or
+project data. Images and sessions stay in private app storage. Export uses the
 system file picker or share sheet.
 
 Exported PNGs contain the resulting pixels, including opaque redactions, without
