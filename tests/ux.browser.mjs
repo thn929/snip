@@ -717,7 +717,7 @@ test('marker and tape resize as plain rectangles through orientation changes, th
   }
 });
 
-test('Android menu reflects update availability and delegates the download to Android', async t => {
+test('Android update opens the download directly from the badged menu or the notice', async t => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   t.after(() => context.close());
   await context.route('https://appassets.androidplatform.net/**', async route => {
@@ -740,16 +740,38 @@ test('Android menu reflects update availability and delegates the download to An
     window.postMessage('snip-native-v1', location.origin, [channel.port2]);
     return Snip.ready;
   });
-  await page.locator('#menuOpen').tap();
+  const menu = page.locator('#menuOpen');
   const update = page.getByRole('button', { name: 'Update available', includeHidden: true });
-  assert.equal(await update.isVisible(), false);
+  const notice = page.getByRole('region', { name: 'App update' });
+  assert.equal(await notice.isVisible(), false);
   const sendAvailability = available => page.evaluate(available => {
     window.updateBridge.postMessage(JSON.stringify({ event: 'appUpdate', payload: { available } }));
   }, available);
   await sendAvailability(true);
+  await notice.waitFor();
+  const bounds = await notice.boundingBox();
+  assert.ok(Math.abs(bounds.x + bounds.width / 2 - 195) < 1);
+  assert.match(await menu.getAttribute('class'), /has-app-update/);
+  await notice.getByRole('button', { name: 'Later' }).tap();
+  await notice.waitFor({ state: 'hidden' });
+  assert.equal(await menu.evaluate(element => element === document.activeElement), true);
+  await sendAvailability(true);
+  await menu.tap();
+  await update.waitFor();
+  assert.equal(await notice.isVisible(), false);
+  assert.equal(await update.locator('.release-dot').isVisible(), true);
   await update.tap();
-  await page.waitForFunction(() => window.updateRequests.includes('openAppUpdate'));
-  await page.locator('#menuOpen').tap();
+  await page.waitForFunction(() => window.updateRequests.filter(op => op === 'openAppUpdate').length === 1);
+  await notice.waitFor({ state: 'hidden' });
+  assert.match(await menu.getAttribute('class'), /has-app-update/);
   await sendAvailability(false);
   await update.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => !document.querySelector('#menuOpen').classList.contains('has-app-update'));
+  await sendAvailability(true);
+  await notice.getByRole('button', { name: 'Update', exact: true }).tap();
+  await page.waitForFunction(() => window.updateRequests.filter(op => op === 'openAppUpdate').length === 2);
+  await notice.waitFor({ state: 'hidden' });
+  await sendAvailability(false);
+  await page.waitForFunction(() => !document.querySelector('#menuOpen').classList.contains('has-app-update'));
+  assert.doesNotMatch(await menu.getAttribute('class') || '', /has-app-update/);
 });

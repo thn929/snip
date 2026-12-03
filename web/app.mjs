@@ -1725,10 +1725,43 @@ for (const id of ["settingsPanel", "exportSheet"]) {
   $(`#${id}`).addEventListener("close", () => $("#menuOpen").focus());
 }
 if (platform.watchAppUpdate) {
-  const appUpdate = $("#appUpdateOpen");
-  platform.watchAppUpdate(available => { appUpdate.hidden = !available; });
-  appUpdate.onclick = () => {
-    platform.openAppUpdate().catch(error => toast(error.message));
+  const menuButton = $("#menuOpen");
+  const updateItem = $("#appUpdateOpen");
+  const notice = $("#appUpdateNotice");
+  const download = $("#appUpdateDownload");
+  const updateError = $("#appUpdateError");
+
+  function closeNotice() {
+    notice.hidden = true;
+    updateError.hidden = true;
+    menuButton.focus();
+  }
+
+  platform.watchAppUpdate(available => {
+    const wasAvailable = !updateItem.hidden;
+    updateItem.hidden = !available;
+    menuButton.classList.toggle("has-app-update", available);
+    if (available) menuButton.setAttribute("aria-describedby", "appUpdateTitle");
+    else menuButton.removeAttribute("aria-describedby");
+    if (!available || !wasAvailable) {
+      notice.hidden = !available;
+      updateError.hidden = true;
+    }
+  });
+  $("#appUpdateLater").onclick = closeNotice;
+  updateItem.onclick = download.onclick = async () => {
+    updateItem.disabled = download.disabled = true;
+    updateError.hidden = true;
+    try {
+      await platform.openAppUpdate();
+      closeNotice();
+    } catch (error) {
+      updateError.textContent = error.message;
+      updateError.hidden = false;
+      notice.hidden = updateItem.hidden;
+    } finally {
+      updateItem.disabled = download.disabled = false;
+    }
   };
 }
 const releaseNotesReady = setupReleaseNotes(document, platform, showSheet);

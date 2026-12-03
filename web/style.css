@@ -1628,10 +1628,10 @@ html[data-reduced-motion="true"] .gesture-hint { transition: none; }
 
 /* Release notes are informational; reading them never updates or reloads the app. */
 #settingsOpen { position: relative; }
-#menuOpen.has-release-notes::after, .release-dot {
+#menuOpen:is(.has-release-notes, .has-app-update)::after, .release-dot {
   content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
 }
-#menuOpen.has-release-notes::after { position: absolute; top: 5px; right: 5px; box-shadow: 0 0 0 2px var(--surface); }
+#menuOpen:is(.has-release-notes, .has-app-update)::after { position: absolute; top: 5px; right: 5px; box-shadow: 0 0 0 2px var(--surface); }
 .release-dot { flex: none; }
 .release-dot[hidden] { display: none; }
 #about, #releaseNotes { max-height: 80dvh; overflow-y: auto; }
@@ -1648,6 +1648,28 @@ html[data-reduced-motion="true"] .gesture-hint { transition: none; }
 #appMenu button:disabled { opacity: .4; }
 #appMenu #settingsOpen { min-width: 0; width: 100%; }
 #appMenu .release-dot { margin-left: auto; }
+
+header:has(#appUpdateNotice) { position: relative; }
+#appUpdateNotice {
+  position: absolute;
+  z-index: 21;
+  inset: calc(100% + 8px) 12px auto;
+  margin-inline: auto;
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 24px));
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 32px #0002;
+}
+body:has(dialog[open], #appMenu:popover-open) #appUpdateNotice { display: none; }
+#appUpdateNotice h2 { font-size: 16px; }
+#appUpdateNotice p { margin: 5px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.app-update-actions { display: flex; gap: 8px; margin-top: 12px; }
+.app-update-actions button { min-height: 44px; padding-inline: 16px; }
+#appUpdateDownload { background: var(--accent); color: var(--canvas); }
 
 /* Keep the popover in the top layer until its closing motion finishes. */
 #appMenu {
